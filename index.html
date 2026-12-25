@@ -323,6 +323,7 @@ dialog h3{font-family:var(--font-display);font-size:21px;margin:0}
 .duration-box .chk{cursor:pointer;font-weight:600}.duration-box .chk input{accent-color:var(--accent);width:19px;height:19px;margin:0}
 .duration-box small{color:var(--muted);font-size:13px;line-height:1.35}
 .duration-box small[role=alert]{color:var(--ink);font-weight:600}
+.linked46{border-left:4px solid #1c9288}.branch46,.branch46 label{display:flex;align-items:center;gap:9px}.branch46{justify-content:space-between;padding:8px 0;border-top:1px solid #cfcfcf66}.branch46 input{width:22px;height:22px;accent-color:#147c72;flex-shrink:0}.branch46 button{white-space:nowrap}.branch46 label{flex:1;overflow-wrap:anywhere}.branch46 label:has(:checked){opacity:.6;text-decoration:line-through}.edit46{display:grid;gap:14px;padding:20px}.edit46 input{width:100%;padding:10px}
 </style>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
@@ -653,6 +654,62 @@ function taskNote(t){
   const text=timeSettings(t).note
   return text?'<div class="note">'+esc(text)+'</div>':''
 }
+
+function workList46(rows){
+ const active=new Map(),out=[]
+ const group=t=>JSON.stringify([t.group46,t.due,t.title,t.deadline46])
+ for(const t of rows){
+  if(!t.origin46){out.push(workItem(t));continue}
+  const k=t.group46?group(t):t.id
+  if(active.has(k))continue
+  active.set(k,true)
+  const list=t.group46?[...S.tasks.values()].filter(x=>x.origin46&&group(x)===k):[t]
+  list.sort((a,b)=>String(a.unit46).localeCompare(String(b.unit46),'ru',{numeric:true}))
+  let done=list.filter(x=>x.done).length
+  out.push(`<div class="item linked46"><div class="body"><div class="title">${esc(t.title)}</div>
+  <div class="meta"><span class="tag">Рабочий день</span><span>${fmtDate(t.due)} · до ${fmtDate(t.deadline46)}</span><span>${done} из ${list.length} · осталось ${list.filter(x=>!x.done).reduce((n,x)=>n+x.minutes46,0)} мин</span></div>
+  ${list.map(x=>`<div class="branch46"><label><input type="checkbox" data-act="branch46" data-id="${esc(x.id)}" ${x.done?'checked':''}><span>${esc(x.unit46)}${x.report46?' · '+['К подготовке','Подготовлен','Отправлен','Принят'][x.stage46]:''}</span></label><button class="btn ghost sm" data-act="edit" data-id="${esc(x.id)}">${x.minutes46} мин · ✎</button></div>`).join('')}</div></div>`)
+ }
+ return out.join('')
+}
+async function update46(t,patch){
+ try{
+  const ref=S.fs.doc(S.base+'tasks/'+t.id)
+  await S.fs.runTransaction(async tx=>{
+   const d=await tx.get(ref)
+   if(!d.exists||!d.data().origin46||d.data().rev46!==t.rev46)throw Error('changed')
+   if(!patch)tx.delete(ref)
+   else tx.update(ref,{...patch,rev46:crypto.randomUUID().replaceAll('-','')})
+  })
+  toast(patch?'Сохранено. Рабочий день получит изменения при подключении.':'Убрано с телефона. В рабочей программе дело сохранено.')
+ }catch(e){render();toast(e.message==='changed'?'Дело уже изменилось. Проверьте его заново.':'Не удалось сохранить. Проверьте соединение.')}
+}
+function toggle46(t,on){
+ if(on&&t.report46&&!confirm('Подтверждаете, что отчёт «'+t.title+'» принят? '+t.unit46)){render();return}
+ const patch={done:on,doneAt:on?today():null}
+ if(t.report46){patch.stage46=on?3:(t.prior46??2);if(on)patch.prior46=t.stage46}
+ return update46(t,patch)
+}
+function edit46(t){
+ const dialog=document.createElement('dialog')
+ dialog.className='sec-work'
+ dialog.innerHTML=`<form class="edit46"><h2>${esc(t.unit46)}</h2>
+ <label class=fld>Название<input name="title" required></label>
+ <label class=fld>Дата в плане<input name="due" type="date" required></label>
+ <label class=fld>Минут на этот филиал<input name="minutes" type="number" min="1" max="1440" required></label>
+ <small>Крайний срок · ${fmtDate(t.deadline46)}. Время уже учтено в рабочей программе. Изменения относятся к этому филиалу и этому повторению.${t.locked46?' Дата закреплена.':''}</small>
+ <button class="btn" type="submit">Сохранить</button><button class="btn ghost" type="button" id="unlink46">Убрать с телефона</button>
+ <button type="button" class="btn ghost" id="cancel46">Закрыть</button></form>`
+ document.body.append(dialog);dialog.onclose=()=>dialog.remove()
+ const f=dialog.querySelector('form'),v=f.elements
+ v.title.value=t.title;v.due.value=t.due;v.minutes.value=t.minutes46
+ v.due.disabled=!!(t.locked46||t.done);if(!v.due.disabled){v.due.min=t.ready46;v.due.max=t.deadline46}
+ f.onsubmit=e=>{e.preventDefault();if(!v.title.value.trim())return;update46(t,{title:v.title.value.trim(),due:v.due.value,minutes46:+v.minutes.value});dialog.close()}
+ v.cancel46.onclick=()=>dialog.close()
+ v.unlink46.onclick=()=>{if(confirm('Убрать с телефона только это дело по выбранному филиалу? В «Рабочем дне» оно останется.')){update46(t,null);dialog.close()}}
+ dialog.showModal()
+}
+
 function workItem(t){
   const td=today();const od=t.due&&t.due<td;
   const meta=[];
@@ -708,8 +765,8 @@ function viewToday(){
     ${remindDue().length?`<span class="pill warn">Напоминания <b>${remindDue().length}</b></span>`:''}
   </div>
   <section class="sec sec-work"><h2>Дела на сегодня <small><button class="btn sm primary" data-act="new" data-kind="work">+ Дело</button></small></h2>
-    ${wToday.length?`<div class="list">${wToday.map(workItem).join('')}</div>`:'<div class="empty">На сегодня дел нет. Новое дело можно добавить кнопкой «+ Дело».</div>'}
-    ${wSoon.length?`<div class="label">Ближайшие дни</div><div class="list">${wSoon.map(workItem).join('')}</div>`:''}
+    ${wToday.length?`<div class="list">${workList46(wToday)}</div>`:'<div class="empty">На сегодня дел нет. Новое дело можно добавить кнопкой «+ Дело».</div>'}
+    ${wSoon.length?`<div class="label">Ближайшие дни</div><div class="list">${workList46(wSoon)}</div>`:''}
   </section>
   ${remindNotesBlock()}
   <section class="sec sec-report"><h2>Отчётность: подходят сроки <small><button class="btn ghost sm" data-go="reports">Весь график →</button></small></h2>
@@ -762,10 +819,11 @@ function doneEntries(kind){
 }
 function doneRow(e){
   const t=e.t;const rep=t.kind==='report';
-  return `<div class="item done"><div class="body"><div class="title">${esc(t.title)}</div><div class="meta">${rep?`<span class="tag">${esc(t.agency||'')}</span>`:''}<span>${rep?'сдано':'выполнено'} ${e.at?fmtDate(e.at):''}${e.due?` · срок ${fmtDate(e.due)}`:''}${e.n>1?` · ${e.n} ${plural(e.n,['подпункт','подпункта','подпунктов'])}`:''}</span></div></div>
+  return `<div class="item done"><div class="body"><div class="title">${esc(t.title)}${t.origin46?" · "+esc(t.unit46):""}</div><div class="meta">${rep?`<span class="tag">${esc(t.agency||'')}</span>`:''}<span>${rep?'сдано':'выполнено'} ${e.at?fmtDate(e.at):''}${e.due?` · срок ${fmtDate(e.due)}`:''}${e.n>1?` · ${e.n} ${plural(e.n,['подпункт','подпункта','подпунктов'])}`:''}</span></div></div>
     ${e.revert?`<button class="btn sm" data-act="revert" data-id="${t.id}">Вернуть в работу</button>`:''}</div>`;
 }
 function revertTask(t){
+  if(t.origin46)return toggle46(t,false);
   const prev=JSON.parse(JSON.stringify(t));const nt=JSON.parse(JSON.stringify(t));
   if(t.done){nt.done=false;nt.doneAt=null;if(t.kind==='report')nt.status='prep'}
   else if((t.history||[]).length){const h=nt.history.pop();nt.due=h.due;const units=h.units||[];
@@ -783,7 +841,7 @@ function viewWork(){
   const rec=all.filter(t=>t.rule&&t.rule.type!=='none').length;
   return `<section class="sec sec-work"><h2>Рабочие дела <small><button class="btn sm primary" data-act="new" data-kind="work">+ Новое дело</button></small></h2>
     <div class="pills" style="margin-bottom:6px"><span class="pill">Активных <b>${all.length}</b></span><span class="pill">Регулярных <b>${rec}</b></span></div>
-    ${all.length?groups.map(([g,f])=>{const it=all.filter(f);return it.length?`<div class="label">${g}</div><div class="list">${it.map(workItem).join('')}</div>`:''}).join(''):'<div class="empty">Дел пока нет. Нажмите «+ Новое дело». Для регулярного дела выберите повтор: каждый день, по будням, раз в месяц и т. п.</div>'}
+    ${all.length?groups.map(([g,f])=>{const it=all.filter(f);return it.length?`<div class="label">${g}</div><div class="list">${workList46(it)}</div>`:''}).join(''):'<div class="empty">Дел пока нет. Нажмите «+ Новое дело». Для регулярного дела выберите повтор: каждый день, по будням, раз в месяц и т. п.</div>'}
     <div style="margin-top:18px"><button class="btn ghost sm" data-act="showdone">${S.showDone?'Скрыть выполненные':'Показать выполненные'} (${done.length})</button></div>
     ${S.showDone&&done.length?`<p class="muted" style="margin:8px 0;font-size:13px">Отметили по ошибке? Нажмите «Вернуть в работу». У регулярного дела вернётся прежний срок.</p><div class="list">${done.slice(0,50).map(doneRow).join('')}</div>`:''}
   </section>`;
@@ -902,6 +960,7 @@ main.addEventListener('click',e=>{
   const g=e.target.closest('[data-go]');if(g){go(g.dataset.go);return}
   const b=e.target.closest('[data-act]');if(!b||b.tagName==='INPUT')return;
   const a=b.dataset.act,id=b.dataset.id,t=id&&S.tasks.get(id),h=id&&S.habits.find(x=>x.id===id);
+  if(t?.origin46&&['complete','reopen'].includes(a))return toggle46(t,a==='complete');
   if(a==='complete'&&t){const left=(t.subs||[]).filter(s=>!s.done).length;if(left)toast(`Дело закроется само, когда будут отмечены все подпункты. Осталось: ${left}`);else completeTask(t)}
   else if(a==='reopen'&&t)saveTask(id,Object.assign({},t,{done:false,doneAt:null}));
   else if(a==='edit'&&t)openForm(t.kind,t);
@@ -929,6 +988,8 @@ let nqT;
 main.addEventListener('input',e=>{if(e.target.id==='notes-q'){clearTimeout(nqT);const v=e.target.value;nqT=setTimeout(()=>{S.nq=v;render()},200)}});
 main.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.matches&&e.target.matches('[data-act="nopen"]')){const n=S.notes.find(x=>x.id===e.target.dataset.id);if(n)openNote(n)}});
 main.addEventListener('change',e=>{const el=e.target;
+ if(el.dataset.act==='branch46'){let t=S.tasks.get(el.dataset.id);if(t?.origin46){el.disabled=true;toggle46(t,el.checked)}return}
+ 
   if(el.dataset.act==='ncheck'){const n=S.notes.find(x=>x.id===el.dataset.id);if(!n)return;const lines=(n.body||'').split('\n');const i=+el.dataset.line;
     lines[i]=lines[i].replace(/^(\s*)\[( |x|х|X|Х)\]/,(m,sp)=>sp+(el.checked?'[x]':'[ ]'));saveNote(n.id,Object.assign({},n,{body:lines.join('\n'),updated:new Date().toISOString()}));return}
   if(el.dataset.act==='sub'){const t=S.tasks.get(el.dataset.id);if(!t)return;
@@ -989,6 +1050,7 @@ F('presets').onclick=e=>{const b=e.target.closest('[data-min]');if(b){F('minutes
 F("visible").onchange=F('minutes').oninput=F('include').onchange=()=>timeHint()
 F('due').addEventListener('change',()=>timeHint())
 function openForm(kind,t){
+  if(t?.origin46)return edit46(t);
   editing=t||null;editKind=kind;const rep=kind==='report';dlg.className=rep?'sec-report':'sec-work';
   F('h').textContent=t?(rep?'Отчёт или платёж':'Дело'):(rep?'Новый отчёт или платёж':'Новое дело');
   F('title').placeholder=rep?'Например: 6-НДФЛ за квартал':'Например: согласовать договор';
