@@ -6,6 +6,7 @@
 main{max-width:590px;margin:6vh auto;padding:25px}section{border-radius:24px;border:1px solid #eadfcd;background:#fffcf6;padding:26px;box-shadow:0 8px 35px #7355210c}small{color:#596c64}h1{font-size:28px;line-height:1.25}button,a{cursor:pointer;font:inherit;font-weight:600;color:#086659}button{border:none;border-radius:13px;background:#126856;color:white;padding:12px 19px;margin:5px 0}#status{background:#ddf3e9;padding:15px;border-radius:14px}code{padding:3px 6px;background:#ffebbd;border-radius:6px}#stop{background:#f5eadb;color:#663820}
 </style>
 <script>
+const supportsShared=new URLSearchParams(location.search).get('v')==='3014s'
 const pair=/^#(\d{1,5})\.([a-f0-9]{64})(?:\.(setup|auto))?$/.exec(location.hash)
 const mode=pair?.[3]||'manual',bindingKey='planner.desktop.binding.v1'
 history.replaceState(null,'',location.pathname)
@@ -17,7 +18,7 @@ history.replaceState(null,'',location.pathname)
 <button hidden id="start">Подключить этот аккаунт</button>
 <button hidden id="stop">Остановить обмен</button>
 <p>В планировщике выберите дату и заполните поле «Сколько времени займёт». Отметьте «Учитывать в рабочем дне». Выполненное дело учитывается в день завершения по указанной длительности. Чтобы исключить дело из расчёта, снимите галочку. Ранее сохранённые отметки в заметках тоже работают.</p>
-<p><small>Компьютер получит только суммарные минуты по датам и идентификатор аккаунта для проверки повторного подключения. Если сводка включена, в планировщике обновится одна рабочая задача с количеством оставшихся записей.</small></p>
+<p><small>Компьютер получит суммы минут и идентификатор аккаунта. Отметка «Показывать в рабочем дне» дополнительно откроет на компьютере название, дату, длительность, состояние дела и число шагов. Изменения этих дел передаются в обе стороны. Заметки и названия шагов на компьютер не передаются. Если сводка включена, в планировщике обновится одна рабочая задача с количеством оставшихся записей.</small></p>
 <a href="./" target="_blank" rel="noopener">Открыть планировщик ↗</a></section>
 <p><small><span id="hint">В ручном режиме оставьте вкладку открытой во время работы.</span></small></p></main>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
@@ -38,14 +39,15 @@ function collect(rows,now,completed=false){
   let m=String(t.note||'').match(/^\s*#занято[ \t]+([1-9]\d{0,3})[ \t]*\r?$/im)
   const n=typeof t.includeInWorkday==='boolean'?(t.includeInWorkday?t.workdayMinutes:0):(m?Number(m[1]):0)
   if(!Number.isInteger(n)||n<1||n>1440)continue
-  function add(x){
+  function add(x,amount=n){
+   if(!Number.isInteger(amount)||amount<1||amount>1440)return
    if(typeof x!=='string'||!/^\d{4}-\d\d-\d\d$/.test(x)||x<from||x>to||localDate(new Date(x+'T12:00:00'))!==x)return
-   out[x]=Math.min(1440,(out[x]||0)+n)
+   out[x]=Math.min(1440,(out[x]||0)+amount)
   }
   if(!completed){if(!t.done)add(t.due)}
   else{
    if(t.done)add(t.doneAt)
-   if(Array.isArray(t.history))for(const entry of t.history)add(entry?.at)
+   if(Array.isArray(t.history))for(const entry of t.history)add(entry?.at,entry?.wdMinutes??n)
   }
  }
  return out
@@ -62,13 +64,88 @@ function nextSummary(old,day,n){
  return {...base,workdayBridge:1,title,due:day,done:false}
 }
 function halt(msg){
- live=false;epoch++;clearInterval(timer);if(unsubscribe)unsubscribe();unsubscribe=null
+ live=false;epoch++;clearInterval(pullTimer);clearInterval(timer);if(unsubscribe)unsubscribe();unsubscribe=null
  el('stop').hidden=true;el('start').hidden=!account;say(msg)
 }
-async function post(status){
+const pad=n=>String(n).padStart(2,'0');
+const parse=s=>{const[y,m,d]=s.split('-').map(Number);return new Date(y,m-1,d)};
+const iso=d=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+const addDays=(s,n)=>{const d=parse(s);d.setDate(d.getDate()+n);return iso(d)};
+const dow=s=>{const g=parse(s).getDay();return g===0?7:g};
+function shiftWeekend(s){const w=dow(s);return w===6?addDays(s,2):w===7?addDays(s,1):s}
+function nextAfter(rule,after){
+  if(!rule||rule.type==='none')return null;
+  if(rule.type==='daily')return addDays(after,1);
+  if(rule.type==='weekdays'){let s=addDays(after,1);while(dow(s)>5)s=addDays(s,1);return s}
+  if(rule.type==='weekly'){const ds=rule.dows&&rule.dows.length?rule.dows:[dow(after)];let s=addDays(after,1);for(let i=0;i<7;i++){if(ds.includes(dow(s)))return s;s=addDays(s,1)}return s}
+  if(rule.type==='months'){
+    const ms=rule.months&&rule.months.length?rule.months:[1,2,3,4,5,6,7,8,9,10,11,12];
+    const d=parse(after);let y=d.getFullYear(),m=d.getMonth();if(m<1){m=12;y--}
+    for(let i=0;i<40;i++){
+      if(ms.includes(m)){const dim=new Date(y,m,0).getDate();let c=`${y}-${pad(m)}-${pad(Math.min(rule.day||1,dim))}`;if(rule.shift)c=shiftWeekend(c);if(c>after)return c}
+      m++;if(m>12){m=1;y++}
+    }
+  }
+  return null;
+}
+
+let items=[],pullTimer,executing=false
+function sharedTask(id,t){
+ if(!t||t.workdayVisible!==true||t.workdayBridge||!id||id.includes('/')||!validDate45(t.due))return null
+ return {id,title:String(t.title||''),due:t.due,done:!!t.done,at:t.doneAt||'',include:t.includeInWorkday===true,
+ min:Number.isInteger(t.workdayMinutes)?t.workdayMinutes:0,repeat:!!(t.rule&&t.rule.type!=='none'),
+ left:(t.subs||[]).filter(s=>!s.done).length,report:t.kind==='report',total:(t.subs||[]).length}
+}
+function validDate45(x){return typeof x==='string'&&/^\d{4}-\d\d-\d\d$/.test(x)&&iso(parse(x))===x}
+function patch45(t,c,day){
+ if(c.action==='hide')return {...t,workdayVisible:false}
+ if(c.action==='delete')return null
+ if(c.action==='done'&&!t.done){
+  if((t.subs||[]).some(s=>!s.done))throw Error('steps')
+  if(t.rule&&t.rule.type!=='none'){
+   const due=nextAfter(t.rule,t.due)
+   if(!due||due<=t.due)throw Error('conflict')
+   const entry={due:t.due,at:day,wdMinutes:t.includeInWorkday?t.workdayMinutes:0}
+   if(t.subs?.length)entry.units=t.subs.map(s=>s.doneAt||day)
+   return {...t,due,history:[...(t.history||[]),entry].slice(-24),status:'todo',done:false,doneAt:null,subs:(t.subs||[]).map(s=>({...s,done:false,doneAt:null}))}
+  }
+  return {...t,done:true,doneAt:day,status:t.kind==='report'?'filed':t.status||'todo'}
+ }
+ if(c.action==='reopen'&&t.done)return {...t,done:false,doneAt:null,status:t.kind==='report'?'prep':t.status||'todo'}
+ if(c.action!=='edit'&&c.action!=='new')throw Error('conflict')
+ const {title,due,min,include}=c.fields
+ if(!title.trim()||!validDate45(due)||typeof include!=='boolean'||!Number.isInteger(min)||min<(include?1:0)||min>1440)throw Error('invalid')
+ const base=t||{kind:'work',priority:'normal',status:'todo',created:day,done:false,note:'',history:[],subs:[],rule:{type:'none'}}
+ return {...base,title:title.trim(),due,workdayVisible:true,includeInWorkday:include,workdayMinutes:min}
+}
+async function exchange45(){
+ if(!live||minutes===null||mode==='setup'||executing)return
+ executing=true
+ let session=epoch,user=account
+ try{
+  let r=await post('pull')
+  if(!r.command||!live||session!==epoch||account!==user)return
+  let c=JSON.parse(r.command),status='saved'
+  try{
+   const id=c.action==='new'?r.key:c.before.id
+   if(!id||id.includes('/')||id==='workday_daily_summary_v1')throw Error('conflict')
+   let ref=db.doc('users/'+user.uid+'/tasks/'+id)
+   await db.runTransaction(async tx=>{
+    const doc=await tx.get(ref),t=doc.exists?doc.data():null
+    if(!live||session!==epoch||user!==account)throw Error('stop')
+    if(c.action==='new'?doc.exists:!t||!sharedTask(id,t)||JSON.stringify(sharedTask(id,t))!==JSON.stringify(c.before))throw Error('conflict')
+    let updated=patch45(t,c,localDate(new Date()))
+    if(updated)tx.set(ref,updated);else tx.delete(ref)
+   })
+  }catch(e){status=['steps','conflict','invalid'].includes(e.message)?e.message:'failed'}
+  if(live&&epoch===session)await post('ack',{key:r.key,outcome:status})
+ }catch(e){}finally{executing=false}
+}
+
+async function post(status,extra={}){
  let controller=new AbortController(),tm=setTimeout(()=>controller.abort(),status==="hello"&&mode==="setup"?120000:12000)
  try{
- let res=await fetch('http://127.0.0.1:'+pair[1]+'/sync',{method:'POST',mode:'cors',credentials:'omit',cache:'no-store',redirect:'error',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:pair[2],account:status==='hello'||status==='login'?'-':account.uid,status,spent:status==="ok"?spent:null,minutes:status==='ok'?minutes:null}),signal:controller.signal})
+ let res=await fetch('http://127.0.0.1:'+pair[1]+'/sync',{method:'POST',mode:'cors',credentials:'omit',cache:'no-store',redirect:'error',headers:{'Content-Type':'application/json'},body:JSON.stringify({...extra,items:supportsShared&&status==='ok'?JSON.stringify(items):null,token:pair[2],account:status==='hello'||status==='login'?'-':account.uid,status,spent:status==="ok"?spent:null,minutes:status==='ok'?minutes:null}),signal:controller.signal})
  if(!res.ok)throw Error('local')
  return await res.json()
  }finally{clearTimeout(tm)}
@@ -117,11 +194,13 @@ function start(){
  if(!live||session!==epoch)return
  if(snap.metadata.hasPendingWrites)return
  const now=new Date()
+ if(!snap.metadata.fromCache)items=snap.docs.map(row=>sharedTask(row.id,row.data())).filter(Boolean)
  spent=snap.metadata.fromCache?{}:collect(snap.docs,now,true)
  minutes=snap.metadata.fromCache?null:collect(snap.docs,now)
  sync()
  },()=>{if(live&&session===epoch){post('error').catch(()=>{});halt('Нет доступа к задачам. Проверьте аккаунт и правила доступа.')}})
  timer=setInterval(sync,30000)
+ if(supportsShared&&mode!=='setup')pullTimer=setInterval(exchange45,3000)
 }
 function boot(){
  if(mode==='setup'){

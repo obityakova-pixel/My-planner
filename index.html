@@ -393,6 +393,8 @@ dialog h3{font-family:var(--font-display);font-size:21px;margin:0}
         <button type="button" data-min="15">15 мин</button><button type="button" data-min="30">30 мин</button><button type="button" data-min="60">1 ч</button><button type="button" data-min="90">1,5 ч</button><button type="button" data-min="120">2 ч</button>
       </div>
       <label class="chk"><input type="checkbox" id="f-include"> Учитывать в рабочем дне</label>
+      <label class="chk"><input type="checkbox" id="f-visible"> Показывать в рабочем дне</label>
+      <small>С этой отметкой название и дата видны на подключённом компьютере. Изменения дела синхронизируются в обе стороны. Заметки и названия подпунктов остаются здесь.</small>
       <small id="f-time-hint" aria-live="polite"></small>
     </div>
     <div class="fld" id="f-subs-w"><label for="f-subs"><span>Подпункты (организации, филиалы): каждый с новой строки</span></label><textarea id="f-subs" rows="4" placeholder="30 филиал&#10;35 филиал&#10;Балашихинский филиал"></textarea>
@@ -602,6 +604,7 @@ function completeTask(t,prevT){
     const nx=nextAfter(t.rule,t.due);const hist=(t.history||[]).concat([{due:t.due,at:today()}]).slice(-24);
     const units=(t.subs||[]).filter(s=>s.done).map(s=>s.doneAt||today());
     if(units.length)hist[hist.length-1].units=units;
+    const wd=timeSettings(t);hist[hist.length-1].wdMinutes=wd.include?wd.minutes:0;
     const subs=(t.subs||[]).map(s=>Object.assign({},s,{done:false,doneAt:null}));
     saveTask(t.id,Object.assign({},t,{due:nx,history:hist,status:'todo',done:false,subs}));
     toast(`Готово. Следующий раз: ${fmtDate(nx)}`,()=>saveTask(t.id,prev));
@@ -641,7 +644,9 @@ function timeSettings(t){
 function durationText(min){return [min>=60?Math.floor(min/60)+' ч':'',min%60?min%60+' мин':''].filter(Boolean).join(' ')}
 function timeTag(t){
   const a=timeSettings(t)
-  if(!a.minutes||t.workdayBridge)return ''
+  if(t.workdayBridge)return ''
+  if(t.workdayVisible)return '<span class="tag">📱 Рабочий день · '+(a.include?durationText(a.minutes):"без вычета времени")+'</span>'
+  if(!a.minutes)return ''
   return '<span class="tag">'+durationText(a.minutes)+(a.include&&!t.done?' · Рабочий день':'')+'</span>'
 }
 function taskNote(t){
@@ -978,10 +983,10 @@ function timeHint(error){
   for(const b of F('presets').querySelectorAll('button'))b.setAttribute('aria-pressed',String(+b.dataset.min===n))
   if(error){hint.setAttribute('role','alert');hint.textContent=error;return}
   hint.removeAttribute('role')
-  hint.textContent=F('include').checked?(Number.isInteger(n)&&n>0&&n<=1440?'При подключении из плана на дату задачи вычтется '+durationText(n)+'.':'Выберите длительность и укажите дату задачи.'):'Без галочки время останется только в планировщике.'
+  hint.textContent=F('include').checked?(Number.isInteger(n)&&n>0&&n<=1440?'При подключении из плана на дату задачи вычтется '+durationText(n)+'.':'Выберите длительность и укажите дату задачи.'):F('visible').checked?'В плане будет видно дело без вычета времени.':'Без галочки время останется только в планировщике.'
 }
 F('presets').onclick=e=>{const b=e.target.closest('[data-min]');if(b){F('minutes').value=b.dataset.min;timeHint()}}
-F('minutes').oninput=F('include').onchange=()=>timeHint()
+F("visible").onchange=F('minutes').oninput=F('include').onchange=()=>timeHint()
 F('due').addEventListener('change',()=>timeHint())
 function openForm(kind,t){
   editing=t||null;editKind=kind;const rep=kind==='report';dlg.className=rep?'sec-report':'sec-work';
@@ -990,7 +995,7 @@ function openForm(kind,t){
   F('work-w').hidden=rep;F('rep-w').hidden=!rep;
   F('subs').value=t&&t.subs?t.subs.map(s=>s.t).join('\n'):'';renderLib();F('due-l').textContent=rep?'Ближайший срок сдачи':'Срок';
   F('title').value=t?t.title:'';F('due').value=t&&t.due?t.due:(rep?'':today());const time=timeSettings(t);F('note').value=time.note
-  F('time-block').hidden=!!t?.workdayBridge;F('minutes').value=time.minutes||'';F('include').checked=time.include;timeHint();
+  F('time-block').hidden=!!t?.workdayBridge;F('minutes').value=time.minutes||'';F('include').checked=time.include;F("visible").checked=!!t?.workdayVisible;timeHint();
   F('prio').value=t&&t.priority||'normal';F('agency').value=t&&t.agency||'ФНС';F('remind').value=t&&t.remindDays!=null?t.remindDays:7;
   const r=t&&t.rule||{type:'none'};let rv=r.type;
   if(r.type==='months'){const ms=(r.months||[]).join();rv=ms==='1,2,3,4,5,6,7,8,9,10,11,12'?'monthly':ms==='1,4,7,10'?'quarterly':(r.months||[]).length===1?'yearly':'custom'}
@@ -1026,6 +1031,8 @@ document.getElementById('f').addEventListener('submit',e=>{
       field.focus();timeHint('Укажите целое число минут от 1 до 1440.');return
     }
     if(include&&!due){F('due').focus();timeHint('Укажите дату, чтобы учесть занятое время.');return}
+    if(F('visible').checked&&!due){F('due').focus();timeHint('Укажите дату для показа дела в рабочем дне.');return}
+    obj.workdayVisible=F('visible').checked
     obj.workdayMinutes=min||0;obj.includeInWorkday=include
   }
   {const old=(editing&&editing.subs)||[];
