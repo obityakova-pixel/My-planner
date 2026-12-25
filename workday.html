@@ -15,7 +15,7 @@ history.replaceState(null,'',location.pathname)
 <button hidden id="login">Войти через Google</button>
 <button hidden id="start">Подключить этот аккаунт</button>
 <button hidden id="stop">Остановить обмен</button>
-<p>Для встречи выберите дату и напишите в заметке отдельной строкой <code>#занято 60</code>. «Рабочий день» учтёт час занятости. Чтобы убрать занятость, удалите отметку.</p>
+<p>В планировщике выберите дату и заполните поле «Сколько времени займёт». Отметьте «Учитывать в рабочем дне». Чтобы освободить время, снимите галочку. Ранее сохранённые отметки в заметках тоже работают.</p>
 <p><small>Компьютер получит только суммарные минуты по датам и идентификатор аккаунта для проверки повторного подключения. Если сводка включена, в планировщике обновится одна рабочая задача с количеством оставшихся записей.</small></p>
 <a href="./" target="_blank" rel="noopener">Открыть планировщик ↗</a></section>
 <p><small>Оставьте эту вкладку открытой во время работы. После перезапуска программы запустите подключение заново.</small></p></main>
@@ -35,7 +35,8 @@ function collect(rows,now){
   let t=row.data(),x=t.due
   if(t.done||t.workdayBridge||typeof x!=='string'||!/^\d{4}-\d\d-\d\d$/.test(x)||x<from||x>to||localDate(new Date(x+'T12:00:00'))!==x)continue
   let m=String(t.note||'').match(/^\s*#занято[ \t]+([1-9]\d{0,3})[ \t]*\r?$/im)
-  if(m&&+m[1]<=1440)out[x]=Math.min(1440,(out[x]||0)+Number(m[1]))
+  const n=typeof t.includeInWorkday==='boolean'?(t.includeInWorkday?t.workdayMinutes:0):(m?Number(m[1]):0)
+  if(Number.isInteger(n)&&n>=1&&n<=1440)out[x]=Math.min(1440,(out[x]||0)+n)
  }
  return out
 }

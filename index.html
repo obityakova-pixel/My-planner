@@ -313,6 +313,16 @@ dialog h3{font-family:var(--font-display);font-size:21px;margin:0}
 @media (max-width:640px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:480px){.two{grid-template-columns:1fr}.daysleft b{font-size:14px}}
 @media (prefers-reduced-motion:no-preference){.check,.cell,.seg button{transition:background .15s,border-color .15s}}
+.duration-box{border:1px solid var(--line);border-radius:14px;padding:12px;display:grid;gap:10px;min-width:0}
+.duration-box:has(input:checked){background:var(--accent-soft);border-color:var(--accent)}
+.duration-row,.duration-options{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.duration-row label{font-size:14px;font-weight:600;flex:1;min-width:120px}
+.duration-row input[type=number]{width:82px;font-size:16px}
+.duration-options button{border:1px solid var(--line);background:var(--surface);color:var(--ink);border-radius:9px;font:inherit;font-size:13px;font-weight:600;flex:1;padding:7px 4px;white-space:nowrap;cursor:pointer}
+.duration-options button[aria-pressed=true]{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.duration-box .chk{cursor:pointer;font-weight:600}.duration-box .chk input{accent-color:var(--accent);width:19px;height:19px;margin:0}
+.duration-box small{color:var(--muted);font-size:13px;line-height:1.35}
+.duration-box small[role=alert]{color:var(--ink);font-weight:600}
 </style>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
@@ -376,6 +386,14 @@ dialog h3{font-family:var(--font-display);font-size:21px;margin:0}
         <select id="f-agency"><option>ФНС</option><option>СФР</option><option>Минюст</option><option>Росстат</option><option>Адвокатская палата</option><option>Другое</option></select>
       </label>
       <label class="fld"><span>Напомнить за, дней</span><input type="number" id="f-remind" min="0" max="90" value="7"></label>
+    </div>
+    <div class="duration-box" id="f-time-block">
+      <div class="duration-row"><label for="f-minutes">Сколько времени займёт</label><input id="f-minutes" type="number" inputmode="numeric" min="1" max="1440" step="1" placeholder="—" aria-describedby="f-time-hint"><span>мин</span></div>
+      <div class="duration-options" id="f-presets">
+        <button type="button" data-min="15">15 мин</button><button type="button" data-min="30">30 мин</button><button type="button" data-min="60">1 ч</button><button type="button" data-min="90">1,5 ч</button><button type="button" data-min="120">2 ч</button>
+      </div>
+      <label class="chk"><input type="checkbox" id="f-include"> Учитывать в рабочем дне</label>
+      <small id="f-time-hint" aria-live="polite"></small>
     </div>
     <div class="fld" id="f-subs-w"><label for="f-subs"><span>Подпункты (организации, филиалы): каждый с новой строки</span></label><textarea id="f-subs" rows="4" placeholder="30 филиал&#10;35 филиал&#10;Балашихинский филиал"></textarea>
       <div id="f-lib" class="lib"></div></div>
@@ -611,11 +629,31 @@ const activeTasks=kind=>[...S.tasks.values()].filter(t=>t.kind===kind&&!t.done).
 const prioN=t=>t.priority==='high'?0:t.priority==='low'?2:1;
 const checkSvg='<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
 
+function timeSettings(t){
+  let note=String(t?.note||'')
+  const legacy=/^[ \t]*#занято[ \t]+([1-9]\d{0,3})[ \t]*\r?$/im
+  const tag=note.match(legacy),useTag=tag&&+tag[1]<=1440
+  if(useTag)note=note.replace(legacy,'').replace(/^\r?\n|\r?\n$/g,'')
+  const chosen=typeof t?.includeInWorkday==='boolean'
+  const min=chosen?t.workdayMinutes:useTag?+tag[1]:0
+  return {note,minutes:Number.isInteger(min)&&min>0&&min<=1440?min:0,include:chosen?t.includeInWorkday:!!useTag}
+}
+function durationText(min){return [min>=60?Math.floor(min/60)+' ч':'',min%60?min%60+' мин':''].filter(Boolean).join(' ')}
+function timeTag(t){
+  const a=timeSettings(t)
+  if(!a.minutes||t.workdayBridge)return ''
+  return '<span class="tag">'+durationText(a.minutes)+(a.include&&!t.done?' · Рабочий день':'')+'</span>'
+}
+function taskNote(t){
+  const text=timeSettings(t).note
+  return text?'<div class="note">'+esc(text)+'</div>':''
+}
 function workItem(t){
   const td=today();const od=t.due&&t.due<td;
   const meta=[];
   if(t.due)meta.push(`<span class="${od?'due-bad':t.due===td?'due-warn':''}">${od?relDay(t.due):fmtDate(t.due)+(diff(td,t.due)<=1&&!od?' · '+relDay(t.due):'')}</span>`);
   if(t.rule&&t.rule.type!=='none')meta.push(`<span>↻ ${esc(ruleText(t.rule))}</span>`);
+  if(timeTag(t))meta.push(timeTag(t))
   if(t.priority==='high')meta.push('<span class="tag hi">ВАЖНО</span>');
   const subs=t.subs||[];const sd=subs.filter(s=>s.done).length;
   if(subs.length)meta.push(`<span class="prog"><i><b style="width:${Math.round(sd/subs.length*100)}%"></b></i>${sd} из ${subs.length}</span>`);
@@ -624,7 +662,7 @@ function workItem(t){
   const subsHtml=subs.length?`<div class="subs">${subs.map(s=>`<label class="sub${s.done?' on':''}"><input type="checkbox" data-act="sub" data-id="${t.id}" data-sid="${s.id}" ${s.done?'checked':''}><span>${esc(s.t)}</span></label>`).join('')}</div>`:'';
   return `<div class="item${od&&!t.done?' overdue':''}${t.done?' done':''}">
     <button class="check${t.done?' on':''}" data-act="${t.done?'reopen':'complete'}" data-id="${t.id}" aria-label="${t.done?'Вернуть в работу':'Отметить выполненным'}">${checkSvg}</button>
-    <div class="body"><div class="title">${esc(t.title)}</div>${meta.length?`<div class="meta">${meta.join('')}</div>`:''}${t.note?`<div class="note">${esc(t.note)}</div>`:''}${subsHtml}</div>
+    <div class="body"><div class="title">${esc(t.title)}</div>${meta.length?`<div class="meta">${meta.join('')}</div>`:''}${taskNote(t)}${subsHtml}</div>
     <button class="edit" data-act="edit" data-id="${t.id}">Изменить</button></div>`;
 }
 function reportItem(t){
@@ -635,8 +673,8 @@ function reportItem(t){
   return `<div class="item report${n!==null&&n<0?' overdue':''}">
     <div class="head">
       <div class="body"><div class="title">${esc(t.title)}</div>
-        <div class="meta"><span class="tag">${esc(t.agency||'Другое')}</span>${t.rule&&t.rule.type!=='none'?`<span>↻ ${esc(ruleText(t.rule))}</span>`:''}${notesFor(t.id).length?`<button class="tag nlink" data-act="tasknotes" data-id="${t.id}">Заметки: ${notesFor(t.id).length}</button>`:''}</div>
-        ${t.note?`<div class="note">${esc(t.note)}</div>`:''}${subsHtml}</div>
+        <div class="meta"><span class="tag">${esc(t.agency||'Другое')}</span>${timeTag(t)}${t.rule&&t.rule.type!=='none'?`<span>↻ ${esc(ruleText(t.rule))}</span>`:''}${notesFor(t.id).length?`<button class="tag nlink" data-act="tasknotes" data-id="${t.id}">Заметки: ${notesFor(t.id).length}</button>`:''}</div>
+        ${taskNote(t)}${subsHtml}</div>
       <div class="daysleft ${cls}"><b>${t.due?fmtDate(t.due):'без срока'}</b>${t.due?relDay(t.due):''}</div>
     </div>
     <div class="head" style="align-items:center"><div class="steps" role="group" aria-label="Статус">${STATUSES.map((s,i)=>`<button data-act="status" data-st="${s[0]}" data-id="${t.id}" class="${i===si?'cur':i<si?'past':''}${s[0]==='filed'?' fin':''}">${s[1]}</button>`).join('')}</div>
@@ -935,20 +973,31 @@ F('lib').addEventListener('click',e=>{
   else if(k==='delset'){const lib=JSON.parse(JSON.stringify(S.lib||{}));if(lib.sets)delete lib.sets[sets[i][0]];S.lib=lib;queue('lib/subs',()=>S.db.doc('lib/subs').set(lib))}
   renderLib();
 });
+function timeHint(error){
+  const n=F('minutes').valueAsNumber, hint=F('time-hint')
+  for(const b of F('presets').querySelectorAll('button'))b.setAttribute('aria-pressed',String(+b.dataset.min===n))
+  if(error){hint.setAttribute('role','alert');hint.textContent=error;return}
+  hint.removeAttribute('role')
+  hint.textContent=F('include').checked?(Number.isInteger(n)&&n>0&&n<=1440?'При подключении из плана на дату задачи вычтется '+durationText(n)+'.':'Выберите длительность и укажите дату задачи.'):'Без галочки время останется только в планировщике.'
+}
+F('presets').onclick=e=>{const b=e.target.closest('[data-min]');if(b){F('minutes').value=b.dataset.min;timeHint()}}
+F('minutes').oninput=F('include').onchange=()=>timeHint()
+F('due').addEventListener('change',()=>timeHint())
 function openForm(kind,t){
   editing=t||null;editKind=kind;const rep=kind==='report';dlg.className=rep?'sec-report':'sec-work';
   F('h').textContent=t?(rep?'Отчёт или платёж':'Дело'):(rep?'Новый отчёт или платёж':'Новое дело');
   F('title').placeholder=rep?'Например: 6-НДФЛ за квартал':'Например: согласовать договор';
   F('work-w').hidden=rep;F('rep-w').hidden=!rep;
   F('subs').value=t&&t.subs?t.subs.map(s=>s.t).join('\n'):'';renderLib();F('due-l').textContent=rep?'Ближайший срок сдачи':'Срок';
-  F('title').value=t?t.title:'';F('due').value=t&&t.due?t.due:(rep?'':today());F('note').value=t&&t.note||'';
+  F('title').value=t?t.title:'';F('due').value=t&&t.due?t.due:(rep?'':today());const time=timeSettings(t);F('note').value=time.note
+  F('time-block').hidden=!!t?.workdayBridge;F('minutes').value=time.minutes||'';F('include').checked=time.include;timeHint();
   F('prio').value=t&&t.priority||'normal';F('agency').value=t&&t.agency||'ФНС';F('remind').value=t&&t.remindDays!=null?t.remindDays:7;
   const r=t&&t.rule||{type:'none'};let rv=r.type;
   if(r.type==='months'){const ms=(r.months||[]).join();rv=ms==='1,2,3,4,5,6,7,8,9,10,11,12'?'monthly':ms==='1,4,7,10'?'quarterly':(r.months||[]).length===1?'yearly':'custom'}
   F('rep').value=rv;F('day').value=r.day||(rep?25:1);F('ym').value=(r.months&&r.months[0])||1;F('shift').checked=r.shift!=null?r.shift:rep;
   F('dows').querySelectorAll('input').forEach(i=>i.checked=(r.dows||[]).includes(+i.value));
   F('months').querySelectorAll('input').forEach(i=>i.checked=(r.months||[]).includes(+i.value));
-  F('del-w').innerHTML=t?'<button type="button" class="btn ghost danger" id="f-del">Удалить</button><button type="button" class="btn ghost" id="f-note">+ Заметка</button>':'';
+  F('del-w').innerHTML=t?'<button type="button" class="btn ghost danger" id="f-del">Удалить</button><button type="button" class="btn ghost" id="f-add-note">+ Заметка</button>':'';
   syncRep();dlg.showModal();F('title').focus();
 }
 function readRule(){
@@ -962,7 +1011,7 @@ F('cancel').onclick=()=>dlg.close();
 dlg.addEventListener('click',e=>{
   if(e.target===dlg){dlg.close();return}
   if(e.target.id==='f-del'){e.target.outerHTML='<button type="button" class="btn danger" id="f-del2">Точно удалить</button>';return}
-  if(e.target.id==='f-note'&&editing){const tid=editing.id;dlg.close();openNote(null,{taskId:tid});return}
+  if(e.target.id==='f-add-note'&&editing){const tid=editing.id;dlg.close();openNote(null,{taskId:tid});return}
   if(e.target.id==='f-del2'&&editing){const prev=JSON.parse(JSON.stringify(editing));delTask(editing.id);dlg.close();toast('Удалено',()=>saveTask(prev.id,prev))}
 });
 document.getElementById('f').addEventListener('submit',e=>{
@@ -971,6 +1020,14 @@ document.getElementById('f').addEventListener('submit',e=>{
   if(!due&&rule.type!=='none')due=firstFrom(rule,today());
   const base=editing?JSON.parse(JSON.stringify(editing)):{kind:editKind,done:false,status:'todo',history:[],created:today()};
   const obj=Object.assign(base,{title,due,rule,note:F('note').value.trim()});
+  if(!obj.workdayBridge){
+    const field=F('minutes'),min=field.valueAsNumber,include=F('include').checked
+    if(field.validity.badInput||((include||field.value)&&(!Number.isInteger(min)||min<1||min>1440))){
+      field.focus();timeHint('Укажите целое число минут от 1 до 1440.');return
+    }
+    if(include&&!due){F('due').focus();timeHint('Укажите дату, чтобы учесть занятое время.');return}
+    obj.workdayMinutes=min||0;obj.includeInWorkday=include
+  }
   {const old=(editing&&editing.subs)||[];
     obj.subs=subLines().map(l=>{const o=old.find(x=>x.t===l);return o?Object.assign({},o):{id:Math.random().toString(36).slice(2,9),t:l,done:false}});
     if(obj.subs.length)saveLib(title,obj.subs.map(s=>s.t));}
