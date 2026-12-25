@@ -6,7 +6,8 @@
 main{max-width:590px;margin:6vh auto;padding:25px}section{border-radius:24px;border:1px solid #eadfcd;background:#fffcf6;padding:26px;box-shadow:0 8px 35px #7355210c}small{color:#596c64}h1{font-size:28px;line-height:1.25}button,a{cursor:pointer;font:inherit;font-weight:600;color:#086659}button{border:none;border-radius:13px;background:#126856;color:white;padding:12px 19px;margin:5px 0}#status{background:#ddf3e9;padding:15px;border-radius:14px}code{padding:3px 6px;background:#ffebbd;border-radius:6px}#stop{background:#f5eadb;color:#663820}
 </style>
 <script>
-const pair=/^#(\d{1,5})\.([a-f0-9]{64})$/.exec(location.hash)
+const pair=/^#(\d{1,5})\.([a-f0-9]{64})(?:\.(setup|auto))?$/.exec(location.hash)
+const mode=pair?.[3]||'manual',bindingKey='planner.desktop.binding.v1'
 history.replaceState(null,'',location.pathname)
 </script>
 </head><body><main><small>МОЙ ПЛАНИРОВЩИК　 /　 РАБОЧИЙ ДЕНЬ</small>
@@ -18,7 +19,7 @@ history.replaceState(null,'',location.pathname)
 <p>В планировщике выберите дату и заполните поле «Сколько времени займёт». Отметьте «Учитывать в рабочем дне». Чтобы освободить время, снимите галочку. Ранее сохранённые отметки в заметках тоже работают.</p>
 <p><small>Компьютер получит только суммарные минуты по датам и идентификатор аккаунта для проверки повторного подключения. Если сводка включена, в планировщике обновится одна рабочая задача с количеством оставшихся записей.</small></p>
 <a href="./" target="_blank" rel="noopener">Открыть планировщик ↗</a></section>
-<p><small>Оставьте эту вкладку открытой во время работы. После перезапуска программы запустите подключение заново.</small></p></main>
+<p><small><span id="hint">В ручном режиме оставьте вкладку открытой во время работы.</span></small></p></main>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
@@ -58,7 +59,7 @@ function halt(msg){
 async function post(status){
  let controller=new AbortController(),tm=setTimeout(()=>controller.abort(),7000)
  try{
- let res=await fetch('http://127.0.0.1:'+pair[1]+'/sync',{method:'POST',mode:'cors',credentials:'omit',cache:'no-store',redirect:'error',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:pair[2],account:account.uid,status,minutes}),signal:controller.signal})
+ let res=await fetch('http://127.0.0.1:'+pair[1]+'/sync',{method:'POST',mode:'cors',credentials:'omit',cache:'no-store',redirect:'error',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:pair[2],account:status==='hello'||status==='login'?'-':account.uid,status,minutes:status==='ok'?minutes:null}),signal:controller.signal})
  if(!res.ok)throw Error('local')
  return await res.json()
  }finally{clearTimeout(tm)}
@@ -73,6 +74,11 @@ async function sync(){
  if(!live||epoch!==session)return
  if(x.wrong)return halt('Ранее был подключён другой аккаунт. Проверьте вход в планировщик.')
  if(minutes===null){say('Ожидаю подтверждения данных из облака. Последняя занятость сохранена на компьютере.');return}
+ if(mode==='setup'&&x.paired){
+   halt('Подключение настроено. Закройте это окно. Дальше «Рабочий день» будет подключаться автоматически.')
+   el('start').hidden=true
+   return
+ }
  let key=x.day+'|'+x.count
  if(x.send&&key!==known){
  let ref=db.doc('users/'+account.uid+'/tasks/workday_daily_summary_v1')
@@ -107,18 +113,45 @@ function start(){
  timer=setInterval(sync,30000)
 }
 function boot(){
+ if(mode==='setup'){
+ el('hint').textContent='Однократная настройка. После подтверждения программа будет подключаться в фоне при каждом запуске. Отключить обмен можно в «Рабочем дне».'
+ el('start').textContent='Разрешить автоподключение'
+}
  if(!pair||+pair[1]<1024||+pair[1]>65535||window!==window.top){say('Откройте «Рабочий день» на компьютере и нажмите «Мой планировщик» → «Подключить».');return}
  try{
  firebase.initializeApp(window.PLANNER_FIREBASE);db=firebase.firestore();auth=firebase.auth()
- auth.onAuthStateChanged(u=>{
+ auth.onAuthStateChanged(async u=>{
  if(live)halt('Аккаунт изменился')
- account=u;el('login').hidden=!!u;el('start').hidden=!u
+ account=u
+ if(mode==='auto'){
+   try{
+    const saved=JSON.parse(localStorage.getItem(bindingKey)||'null')
+    if(!u||!saved||saved.uid!==u.uid){await post('login');return}
+    const x=await post('hello')
+    if(x.mode!=='auto'||x.device!==saved.device||x.publish!==saved.publish){await post('login');return}
+    if(account===u)start()
+   }catch(e){say('Не удалось восстановить подключение.')}
+   return
+ }
+ el('login').hidden=!!u;el('start').hidden=!u
  el('account').textContent=u?u.email||'Аккаунт планировщика':''
  say(u?'Проверьте аккаунт и подтвердите обмен с открытой программой на этом компьютере.':'Войдите в тот же аккаунт, что и на телефоне.')
  })
  el('login').onclick=()=>auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()).catch(()=>say('Вход не завершён. Разрешите всплывающее окно или войдите на основной странице планировщика.'))
- el('start').onclick=start
- el('stop').onclick=()=>halt('Обмен остановлен. Чтобы убрать сохранённую занятость, отключите связь в программе.')
+ el('start').onclick=async()=>{
+  if(mode==='manual')return start()
+  if(!account||live)return
+  const user=account
+  el('start').disabled=true
+  try{
+   const x=await post('hello')
+   if(account!==user||x.mode!=='setup'||!x.device)throw Error('no device')
+   localStorage.setItem(bindingKey,JSON.stringify({uid:user.uid,device:x.device,publish:x.publish}))
+   start()
+  }catch(e){say('Не удалось связаться с программой. Проверьте разрешение сайта на доступ к локальной сети.')}
+  finally{el('start').disabled=false}
+ }
+ el('stop').onclick=()=>{if(mode==='setup')localStorage.removeItem(bindingKey);halt('Обмен остановлен. Чтобы убрать сохранённую занятость, отключите связь в программе.')}
  window.addEventListener('pagehide',()=>halt('Обмен остановлен.'))
  }catch(e){say('Не удалось загрузить планировщик. Проверьте подключение к интернету и config.js.')}
 }
