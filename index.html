@@ -324,6 +324,7 @@ dialog h3{font-family:var(--font-display);font-size:21px;margin:0}
 .duration-box small{color:var(--muted);font-size:13px;line-height:1.35}
 .duration-box small[role=alert]{color:var(--ink);font-weight:600}
 .linked46{border-left:4px solid #1c9288}.branch46,.branch46 label{display:flex;align-items:center;gap:9px}.branch46{justify-content:space-between;padding:8px 0;border-top:1px solid #cfcfcf66}.branch46 input{width:22px;height:22px;accent-color:#147c72;flex-shrink:0}.branch46 button{white-space:nowrap}.branch46 label{flex:1;overflow-wrap:anywhere}.branch46 label:has(:checked){opacity:.6;text-decoration:line-through}.edit46{display:grid;gap:14px;padding:20px}.edit46 input{width:100%;padding:10px}
+.steps47{margin:0 0 9px;padding:5px 11px;background:rgba(63,155,141,.09);border-radius:12px;text-align:left}.steps47 summary{padding:7px 0;cursor:pointer;font-size:14px}.steps47 summary span{display:block;margin-top:4px;font-size:13px;overflow-wrap:anywhere}.steps47 progress{width:26%;height:8px;margin-left:10px;vertical-align:middle;accent-color:#228674}.steps47 label{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer;border-top:1px solid #8882;font-size:15px}.steps47 input{width:21px;height:21px;accent-color:#187c70;flex-shrink:0}.steps47 label span{overflow-wrap:anywhere}.steps47 input:checked+span{opacity:.68;text-decoration:line-through}.steps47 small{display:block;padding:6px 0;line-height:1.45}.linked46 .body{min-width:0}
 </style>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
@@ -655,6 +656,57 @@ function taskNote(t){
   return text?'<div class="note">'+esc(text)+'</div>':''
 }
 
+
+const expanded47=new Set(),busy47=new Set()
+function stepPanel47(t){
+ const names=t.steps47
+ if(!Array.isArray(names)||!names.length)return ''
+ const marks=new Set(t.marks47||[]),done=names.filter((_,i)=>marks.has(i)).length,next=names.find((_,i)=>!marks.has(i)),locked=t.done&&t.report46
+ return `<details class="steps47" data-link="${esc(t.id)}" ${expanded47.has(t.id)?'open':''}>
+ <summary><b>Шаги · ${done} из ${names.length}</b><progress value="${done}" max="${names.length}"></progress><span>${next?'Далее · '+esc(next):t.report46&&!t.done?'Подтвердите приём отдельно':'Все шаги выполнены'}</span></summary>
+ ${names.map((name,i)=>`<label><input type="checkbox" data-act="step47" data-id="${esc(t.id)}" data-index="${i}" ${marks.has(i)?'checked':''} ${locked||busy47.has(t.id)?'disabled':''}><span>${esc(name)}</span></label>`).join('')}
+ ${t.report46?`<small>${locked?'Отчёт принят. Для изменения шагов сначала верните его в работу.':'Шаг «Проверить приём» не закрывает отчёт. После подтверждения в ЭДО отметьте сам филиал.'}</small>`:''}</details>`
+}
+main.addEventListener('toggle',e=>{
+ let el=e.target
+ if(!el.isConnected||!el.matches('details.steps47'))return
+ if(el.open)expanded47.add(el.dataset.link);else expanded47.delete(el.dataset.link)
+},true)
+function stepPatch47(t,i,on){
+ if(!Array.isArray(t.steps47)||!t.steps47[i]||t.done&&t.report46)throw Error('changed')
+ let marks=new Set(t.marks47||[])
+ if(on)marks.add(i);else marks.delete(i)
+ let patch={marks47:t.steps47.flatMap((_,j)=>marks.has(j)?[j]:[])}
+ if(!t.report46){
+  patch.done=patch.marks47.length===t.steps47.length
+  patch.doneAt=patch.done?(t.doneAt||today()):null
+ }else if(on){
+  let name=t.steps47[i].trim().toLowerCase()
+  patch.stage46=Math.max(t.stage46||0,name==='отправить'?2:name==='проверить контрольные соотношения'?1:0)
+ }
+ return patch
+}
+async function checkStep47(el){
+ const t=S.tasks.get(el.dataset.id),index=+el.dataset.index,on=el.checked
+ if(!t?.origin46||busy47.has(t.id)){el.checked=!on;return}
+ if(t.done&&!on&&!confirm('Вернуть дело в работу по филиалу «'+t.unit46+'»?')){el.checked=true;return}
+ expanded47.add(t.id);busy47.add(t.id)
+ const wrap=el.closest('.steps47')
+ wrap.querySelectorAll('input').forEach(x=>x.disabled=true)
+ try{
+  const ref=S.fs.doc(S.base+'tasks/'+t.id)
+  await S.fs.runTransaction(async tx=>{
+   const doc=await tx.get(ref),fresh=doc.exists&&doc.data()
+   if(!fresh?.origin46||fresh.title!==t.title||fresh.unit46!==t.unit46||JSON.stringify(fresh.steps47)!==JSON.stringify(t.steps47))throw Error('changed')
+   tx.update(ref,{...stepPatch47(fresh,index,on),rev46:crypto.randomUUID().replaceAll('-','')})
+  })
+ }catch(e){el.checked=!on;toast(e.message==='changed'?'Список изменился. Проверьте шаги ещё раз.':'Шаг не сохранён. Проверьте подключение.')}
+ finally{
+  busy47.delete(t.id)
+  main.querySelectorAll('.steps47').forEach(x=>{if(x.dataset.link===t.id)x.querySelectorAll('input').forEach(input=>input.disabled=!!(S.tasks.get(t.id)?.done&&t.report46))})
+ }
+}
+
 function workList46(rows){
  const active=new Map(),out=[]
  const group=t=>JSON.stringify([t.group46,t.due,t.title,t.deadline46])
@@ -668,7 +720,7 @@ function workList46(rows){
   let done=list.filter(x=>x.done).length
   out.push(`<div class="item linked46"><div class="body"><div class="title">${esc(t.title)}</div>
   <div class="meta"><span class="tag">Рабочий день</span><span>${fmtDate(t.due)} · до ${fmtDate(t.deadline46)}</span><span>${done} из ${list.length} · осталось ${list.filter(x=>!x.done).reduce((n,x)=>n+x.minutes46,0)} мин</span></div>
-  ${list.map(x=>`<div class="branch46"><label><input type="checkbox" data-act="branch46" data-id="${esc(x.id)}" ${x.done?'checked':''}><span>${esc(x.unit46)}${x.report46?' · '+['К подготовке','Подготовлен','Отправлен','Принят'][x.stage46]:''}</span></label><button class="btn ghost sm" data-act="edit" data-id="${esc(x.id)}">${x.minutes46} мин · ✎</button></div>`).join('')}</div></div>`)
+  ${list.map(x=>`<div class="branch46"><label><input type="checkbox" data-act="branch46" data-id="${esc(x.id)}" ${x.done?'checked':''}><span>${esc(x.unit46)}${x.report46?' · '+['К подготовке','Подготовлен','Отправлен','Принят'][x.stage46]:''}</span></label><button class="btn ghost sm" data-act="edit" data-id="${esc(x.id)}">${x.minutes46} мин · ✎</button></div>${stepPanel47(x)}`).join('')}</div></div>`)
  }
  return out.join('')
 }
@@ -685,8 +737,14 @@ async function update46(t,patch){
  }catch(e){render();toast(e.message==='changed'?'Дело уже изменилось. Проверьте его заново.':'Не удалось сохранить. Проверьте соединение.')}
 }
 function toggle46(t,on){
+ if(busy47.has(t.id)){render();return}
+ if(on&&!t.report46&&t.steps47?.length&&t.steps47.length!==(t.marks47||[]).length&&!confirm('Завершить дело и отметить все шаги для «'+t.unit46+'»?')){render();return}
  if(on&&t.report46&&!confirm('Подтверждаете, что отчёт «'+t.title+'» принят? '+t.unit46)){render();return}
  const patch={done:on,doneAt:on?today():null}
+ if(t.steps47?.length){
+  if(on){patch.before47=t.marks47||[];patch.marks47=t.steps47.map((_,i)=>i)}
+  else patch.marks47=Array.isArray(t.before47)&&t.before47.length<t.steps47.length?t.before47:t.steps47.slice(0,-1).map((_,i)=>i)
+ }
  if(t.report46){patch.stage46=on?3:(t.prior46??2);if(on)patch.prior46=t.stage46}
  return update46(t,patch)
 }
@@ -819,7 +877,7 @@ function doneEntries(kind){
 }
 function doneRow(e){
   const t=e.t;const rep=t.kind==='report';
-  return `<div class="item done"><div class="body"><div class="title">${esc(t.title)}${t.origin46?" · "+esc(t.unit46):""}</div><div class="meta">${rep?`<span class="tag">${esc(t.agency||'')}</span>`:''}<span>${rep?'сдано':'выполнено'} ${e.at?fmtDate(e.at):''}${e.due?` · срок ${fmtDate(e.due)}`:''}${e.n>1?` · ${e.n} ${plural(e.n,['подпункт','подпункта','подпунктов'])}`:''}</span></div></div>
+  return `<div class="item done"><div class="body"><div class="title">${esc(t.title)}${t.origin46?" · "+esc(t.unit46):""}</div><div class="meta">${rep?`<span class="tag">${esc(t.agency||'')}</span>`:''}<span>${rep?'сдано':'выполнено'} ${e.at?fmtDate(e.at):''}${e.due?` · срок ${fmtDate(e.due)}`:''}${e.n>1?` · ${e.n} ${plural(e.n,['подпункт','подпункта','подпунктов'])}`:''}</span></div>${t.origin46?stepPanel47(t):""}</div>
     ${e.revert?`<button class="btn sm" data-act="revert" data-id="${t.id}">Вернуть в работу</button>`:''}</div>`;
 }
 function revertTask(t){
@@ -988,6 +1046,7 @@ let nqT;
 main.addEventListener('input',e=>{if(e.target.id==='notes-q'){clearTimeout(nqT);const v=e.target.value;nqT=setTimeout(()=>{S.nq=v;render()},200)}});
 main.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.matches&&e.target.matches('[data-act="nopen"]')){const n=S.notes.find(x=>x.id===e.target.dataset.id);if(n)openNote(n)}});
 main.addEventListener('change',e=>{const el=e.target;
+ if(el.dataset.act==='step47'){checkStep47(el);return}
  if(el.dataset.act==='branch46'){let t=S.tasks.get(el.dataset.id);if(t?.origin46){el.disabled=true;toggle46(t,el.checked)}return}
  
   if(el.dataset.act==='ncheck'){const n=S.notes.find(x=>x.id===el.dataset.id);if(!n)return;const lines=(n.body||'').split('\n');const i=+el.dataset.line;

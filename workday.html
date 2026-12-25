@@ -6,7 +6,8 @@
 main{max-width:590px;margin:6vh auto;padding:25px}section{border-radius:24px;border:1px solid #eadfcd;background:#fffcf6;padding:26px;box-shadow:0 8px 35px #7355210c}small{color:#596c64}h1{font-size:28px;line-height:1.25}button,a{cursor:pointer;font:inherit;font-weight:600;color:#086659}button{border:none;border-radius:13px;background:#126856;color:white;padding:12px 19px;margin:5px 0}#status{background:#ddf3e9;padding:15px;border-radius:14px}code{padding:3px 6px;background:#ffebbd;border-radius:6px}#stop{background:#f5eadb;color:#663820}
 </style>
 <script>
-const supports46=new URLSearchParams(location.search).get('v')==='3015g'
+const supports47=new URLSearchParams(location.search).get('v')==='3016h'
+const supports46=supports47||new URLSearchParams(location.search).get('v')==='3015g'
 const supportsShared=supports46||new URLSearchParams(location.search).get('v')==='3014s'
 const pair=/^#(\d{1,5})\.([a-f0-9]{64})(?:\.(setup|auto))?$/.exec(location.hash)
 const mode=pair?.[3]||'manual',bindingKey='planner.desktop.binding.v1'
@@ -19,7 +20,7 @@ history.replaceState(null,'',location.pathname)
 <button hidden id="start">Подключить этот аккаунт</button>
 <button hidden id="stop">Остановить обмен</button>
 <p>В планировщике выберите дату и заполните поле «Сколько времени займёт». Отметьте «Учитывать в рабочем дне». Выполненное дело учитывается в день завершения по указанной длительности. Чтобы исключить дело из расчёта, снимите галочку. Ранее сохранённые отметки в заметках тоже работают.</p>
-<p><small>Компьютер получит суммы минут и идентификатор аккаунта. Отметка «Показывать в рабочем дне» дополнительно откроет на компьютере название, дату, длительность, состояние дела и число шагов. Изменения этих дел передаются в обе стороны. В выбранных для телефона делах «Рабочего дня» синхронизируются название, филиал, даты, длительность и выполнение. Время этих дел учитывается только в «Рабочем дне». Если сводка включена, в планировщике обновится одна рабочая задача с количеством оставшихся записей.</small></p>
+<p><small>Компьютер получит суммы минут и идентификатор аккаунта. Отметка «Показывать в рабочем дне» дополнительно откроет на компьютере название, дату, длительность, состояние дела и число шагов. Изменения этих дел передаются в обе стороны. В выбранных для телефона делах «Рабочего дня» синхронизируются название, филиал, даты, длительность, названия шагов и отметки выполнения. Время этих дел учитывается только в «Рабочем дне». Если сводка включена, в планировщике обновится одна рабочая задача с количеством оставшихся записей.</small></p>
 <a href="./" target="_blank" rel="noopener">Открыть планировщик ↗</a></section>
 <p><small><span id="hint">В ручном режиме оставьте вкладку открытой во время работы.</span></small></p></main>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
@@ -122,7 +123,7 @@ function patch45(t,c,day){
 
 function origin46(id,t){
  if(!/^wd46_[a-f0-9]{32}$/.test(id)||t?.origin46!==true)return null
- return {id,origin46:true,rev:t.rev46,title:t.title,unit:t.unit46,due:t.due,deadline:t.deadline46,ready:t.ready46,locked:t.locked46,minutes:t.minutes46,done:!!t.done,at:t.doneAt||'',group:t.group46,report:!!t.report46,stage:t.stage46||0}
+ return {id,origin46:true,rev:t.rev46,title:t.title,unit:t.unit46,due:t.due,deadline:t.deadline46,ready:t.ready46,locked:t.locked46,minutes:t.minutes46,done:!!t.done,at:t.doneAt||'',group:t.group46,report:!!t.report46,stage:t.stage46||0,...(supports47?{steps47:t.steps47||[],marks47:t.marks47||[]}:{} )}
 }
 async function write46(c,user,session){
  if(!supports46||user.uid!==c.account||!Array.isArray(c.rows)||!c.rows.length||c.rows.length>100)throw Error('invalid')
@@ -138,7 +139,11 @@ async function write46(c,user,session){
  if(old&&(!old.origin46||old.rev46!==before)||!old&&before&&next)throw Error('conflict')
  if(!next){if(old)tx.delete(r);continue}
  if(!validDate45(next.due)||!validDate45(next.deadline)||!next.title||!next.rev||!Number.isInteger(next.minutes)||next.minutes<0)throw Error('invalid')
- tx.set(r,{kind:'work',rule:{type:'none'},priority:'normal',history:[],subs:[],note:'',created:old?.created||localDate(new Date()),status:'todo',
+ if(supports47&&(!Array.isArray(next.steps47)||!Array.isArray(next.marks47)||next.steps47.some(s=>typeof s!=='string')||next.marks47.some(n=>!Number.isInteger(n)||n<0||n>=next.steps47.length)))throw Error('invalid')
+ const steps47=supports47?next.steps47:old?.steps47||[]
+ const marks47=supports47?next.marks47:next.done?steps47.map((_,i)=>i):old?.done?[]:old?.marks47||[]
+ const retain47=old?.done&&next.done&&JSON.stringify(old.steps47)===JSON.stringify(steps47)
+ tx.set(r,{steps47,marks47,...(retain47&&Array.isArray(old.before47)?{before47:old.before47}:{}),...(retain47&&Number.isInteger(old.prior46)?{prior46:old.prior46}:{}),kind:'work',rule:{type:'none'},priority:'normal',history:[],subs:[],note:'',created:old?.created||localDate(new Date()),status:'todo',
  title:next.title,due:next.due,done:next.done,doneAt:next.at||null,origin46:true,rev46:next.rev,unit46:next.unit,deadline46:next.deadline,ready46:next.ready,
  locked46:next.locked,minutes46:next.minutes,group46:next.group,report46:next.report,stage46:next.stage,includeInWorkday:false,workdayVisible:false})
  }
