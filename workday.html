@@ -16,7 +16,7 @@ history.replaceState(null,'',location.pathname)
 <button hidden id="login">Войти через Google</button>
 <button hidden id="start">Подключить этот аккаунт</button>
 <button hidden id="stop">Остановить обмен</button>
-<p>В планировщике выберите дату и заполните поле «Сколько времени займёт». Отметьте «Учитывать в рабочем дне». Чтобы освободить время, снимите галочку. Ранее сохранённые отметки в заметках тоже работают.</p>
+<p>В планировщике выберите дату и заполните поле «Сколько времени займёт». Отметьте «Учитывать в рабочем дне». Выполненное дело учитывается в день завершения по указанной длительности. Чтобы исключить дело из расчёта, снимите галочку. Ранее сохранённые отметки в заметках тоже работают.</p>
 <p><small>Компьютер получит только суммарные минуты по датам и идентификатор аккаунта для проверки повторного подключения. Если сводка включена, в планировщике обновится одна рабочая задача с количеством оставшихся записей.</small></p>
 <a href="./" target="_blank" rel="noopener">Открыть планировщик ↗</a></section>
 <p><small><span id="hint">В ручном режиме оставьте вкладку открытой во время работы.</span></small></p></main>
@@ -27,17 +27,26 @@ history.replaceState(null,'',location.pathname)
 <script>
 'use strict'
 const el=id=>document.getElementById(id),say=x=>el('status').textContent=x
-let account=null,db,auth,unsubscribe,timer,live=false,minutes=null,running=false,queued=false,known='',epoch=0
+let account=null,db,auth,unsubscribe,timer,live=false,spent={},minutes=null,running=false,queued=false,known='',epoch=0
 function localDate(d){return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')}
-function collect(rows,now){
+function collect(rows,now,completed=false){
  let from=localDate(new Date(now.getFullYear(),now.getMonth(),now.getDate()-31)),to=localDate(new Date(now.getFullYear()+2,now.getMonth(),now.getDate()))
  let out={}
  for(let row of rows){
-  let t=row.data(),x=t.due
-  if(t.done||t.workdayBridge||typeof x!=='string'||!/^\d{4}-\d\d-\d\d$/.test(x)||x<from||x>to||localDate(new Date(x+'T12:00:00'))!==x)continue
+  let t=row.data()
+  if(t.workdayBridge)continue
   let m=String(t.note||'').match(/^\s*#занято[ \t]+([1-9]\d{0,3})[ \t]*\r?$/im)
   const n=typeof t.includeInWorkday==='boolean'?(t.includeInWorkday?t.workdayMinutes:0):(m?Number(m[1]):0)
-  if(Number.isInteger(n)&&n>=1&&n<=1440)out[x]=Math.min(1440,(out[x]||0)+n)
+  if(!Number.isInteger(n)||n<1||n>1440)continue
+  function add(x){
+   if(typeof x!=='string'||!/^\d{4}-\d\d-\d\d$/.test(x)||x<from||x>to||localDate(new Date(x+'T12:00:00'))!==x)return
+   out[x]=Math.min(1440,(out[x]||0)+n)
+  }
+  if(!completed){if(!t.done)add(t.due)}
+  else{
+   if(t.done)add(t.doneAt)
+   if(Array.isArray(t.history))for(const entry of t.history)add(entry?.at)
+  }
  }
  return out
 }
@@ -57,9 +66,9 @@ function halt(msg){
  el('stop').hidden=true;el('start').hidden=!account;say(msg)
 }
 async function post(status){
- let controller=new AbortController(),tm=setTimeout(()=>controller.abort(),7000)
+ let controller=new AbortController(),tm=setTimeout(()=>controller.abort(),status==="hello"&&mode==="setup"?120000:12000)
  try{
- let res=await fetch('http://127.0.0.1:'+pair[1]+'/sync',{method:'POST',mode:'cors',credentials:'omit',cache:'no-store',redirect:'error',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:pair[2],account:status==='hello'||status==='login'?'-':account.uid,status,minutes:status==='ok'?minutes:null}),signal:controller.signal})
+ let res=await fetch('http://127.0.0.1:'+pair[1]+'/sync',{method:'POST',mode:'cors',credentials:'omit',cache:'no-store',redirect:'error',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:pair[2],account:status==='hello'||status==='login'?'-':account.uid,status,spent:status==="ok"?spent:null,minutes:status==='ok'?minutes:null}),signal:controller.signal})
  if(!res.ok)throw Error('local')
  return await res.json()
  }finally{clearTimeout(tm)}
@@ -107,7 +116,9 @@ function start(){
  unsubscribe=db.collection('users/'+account.uid+'/tasks').onSnapshot({includeMetadataChanges:true},snap=>{
  if(!live||session!==epoch)return
  if(snap.metadata.hasPendingWrites)return
- minutes=snap.metadata.fromCache?null:collect(snap.docs,new Date())
+ const now=new Date()
+ spent=snap.metadata.fromCache?{}:collect(snap.docs,now,true)
+ minutes=snap.metadata.fromCache?null:collect(snap.docs,now)
  sync()
  },()=>{if(live&&session===epoch){post('error').catch(()=>{});halt('Нет доступа к задачам. Проверьте аккаунт и правила доступа.')}})
  timer=setInterval(sync,30000)
@@ -144,11 +155,14 @@ function boot(){
   const user=account
   el('start').disabled=true
   try{
+   say('Если Edge запросит доступ к локальной сети, нажмите «Разрешить». Жду ответа программы…')
    const x=await post('hello')
    if(account!==user||x.mode!=='setup'||!x.device)throw Error('no device')
    localStorage.setItem(bindingKey,JSON.stringify({uid:user.uid,device:x.device,publish:x.publish}))
    start()
-  }catch(e){say('Не удалось связаться с программой. Проверьте разрешение сайта на доступ к локальной сети.')}
+  }catch(e){let blocked=false
+   for(const name of ['loopback-network','local-network-access'])try{if((await navigator.permissions.query({name})).state==='denied')blocked=true}catch{}
+   say(blocked?'Edge запретил связь. Нажмите значок слева от адреса сайта, откройте разрешения сайта и разрешите доступ к локальной сети. Повторите настройку из «Рабочего дня».':'Ответ от «Рабочего дня» не получен. Проверьте, что программа открыта на этом компьютере и настройка не остановлена. Разрешите сайту доступ к локальной сети и повторите попытку. Если окно старое, закройте его и откройте настройку заново.')}
   finally{el('start').disabled=false}
  }
  el('stop').onclick=()=>{if(mode==='setup')localStorage.removeItem(bindingKey);halt('Обмен остановлен. Чтобы убрать сохранённую занятость, отключите связь в программе.')}
