@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer"><title>Связь с рабочим днём</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#faf4ea;color:#243932;font:16px/1.55 system-ui,sans-serif}body:before{content:"";display:block;height:6px;background:linear-gradient(90deg,#ff8585,#ffbf50,#9bd571,#2fcba5,#799dff,#cb8ae7)}
+main{max-width:590px;margin:6vh auto;padding:25px}section{border-radius:24px;border:1px solid #eadfcd;background:#fffcf6;padding:26px;box-shadow:0 8px 35px #7355210c}small{color:#596c64}h1{font-size:28px;line-height:1.25}button,a{cursor:pointer;font:inherit;font-weight:600;color:#086659}button{border:none;border-radius:13px;background:#126856;color:white;padding:12px 19px;margin:5px 0}#status{background:#ddf3e9;padding:15px;border-radius:14px}code{padding:3px 6px;background:#ffebbd;border-radius:6px}#stop{background:#f5eadb;color:#663820}
+</style>
+<script>
+const pair=/^#(\d{1,5})\.([a-f0-9]{64})$/.exec(location.hash)
+history.replaceState(null,'',location.pathname)
+</script>
+</head><body><main><small>МОЙ ПЛАНИРОВЩИК　 /　 РАБОЧИЙ ДЕНЬ</small>
+<h1>Время для работы</h1>
+<section><b id="account"></b><p id="status">Проверяю подключение…</p>
+<button hidden id="login">Войти через Google</button>
+<button hidden id="start">Подключить этот аккаунт</button>
+<button hidden id="stop">Остановить обмен</button>
+<p>Для встречи выберите дату и напишите в заметке отдельной строкой <code>#занято 60</code>. «Рабочий день» учтёт час занятости. Чтобы убрать занятость, удалите отметку.</p>
+<p><small>Компьютер получит только суммарные минуты по датам и идентификатор аккаунта для проверки повторного подключения. Если сводка включена, в планировщике обновится одна рабочая задача с количеством оставшихся записей.</small></p>
+<a href="./" target="_blank" rel="noopener">Открыть планировщик ↗</a></section>
+<p><small>Оставьте эту вкладку открытой во время работы. После перезапуска программы запустите подключение заново.</small></p></main>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+<script src="config.js"></script>
+<script>
+'use strict'
+const el=id=>document.getElementById(id),say=x=>el('status').textContent=x
+let account=null,db,auth,unsubscribe,timer,live=false,minutes=null,running=false,queued=false,known='',epoch=0
+function localDate(d){return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')}
+function collect(rows,now){
+ let from=localDate(new Date(now.getFullYear(),now.getMonth(),now.getDate()-31)),to=localDate(new Date(now.getFullYear()+2,now.getMonth(),now.getDate()))
+ let out={}
+ for(let row of rows){
+  let t=row.data(),x=t.due
+  if(t.done||t.workdayBridge||typeof x!=='string'||!/^\d{4}-\d\d-\d\d$/.test(x)||x<from||x>to||localDate(new Date(x+'T12:00:00'))!==x)continue
+  let m=String(t.note||'').match(/^\s*#занято[ \t]+([1-9]\d{0,3})[ \t]*\r?$/im)
+  if(m&&+m[1]<=1440)out[x]=Math.min(1440,(out[x]||0)+Number(m[1]))
+ }
+ return out
+}
+function nextSummary(old,day,n){
+ if(old&&old.workdayBridge!==1)throw Error('conflict')
+ if(old&&old.due>day)return null
+ if(!n&&(!old||old.done))return null
+ if(old&&old.due===day&&old.done)return null
+ if(!n)return {...old,done:true,doneAt:day,title:'Рабочий план · на сегодня записей не осталось'}
+ let title='Рабочий план · осталось записей на сегодня — '+n
+ if(old&&old.due===day&&old.title===title)return null
+ let base=old&&old.due===day?old:{kind:'work',status:'todo',priority:'normal',rule:{type:'none'},created:day,note:'Сводка из «Рабочего дня». Отметка здесь не закрывает бухгалтерские дела.',history:[],subs:[]}
+ return {...base,workdayBridge:1,title,due:day,done:false}
+}
+function halt(msg){
+ live=false;epoch++;clearInterval(timer);if(unsubscribe)unsubscribe();unsubscribe=null
+ el('stop').hidden=true;el('start').hidden=!account;say(msg)
+}
+async function post(status){
+ let controller=new AbortController(),tm=setTimeout(()=>controller.abort(),7000)
+ try{
+ let res=await fetch('http://127.0.0.1:'+pair[1]+'/sync',{method:'POST',mode:'cors',credentials:'omit',cache:'no-store',redirect:'error',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:pair[2],account:account.uid,status,minutes}),signal:controller.signal})
+ if(!res.ok)throw Error('local')
+ return await res.json()
+ }finally{clearTimeout(tm)}
+}
+async function sync(){
+ if(!live)return
+ if(running){queued=true;return}
+ running=true
+ let session=epoch
+ try{
+ let x=await post(minutes===null?'offline':'ok')
+ if(!live||epoch!==session)return
+ if(x.wrong)return halt('Ранее был подключён другой аккаунт. Проверьте вход в планировщик.')
+ if(minutes===null){say('Ожидаю подтверждения данных из облака. Последняя занятость сохранена на компьютере.');return}
+ let key=x.day+'|'+x.count
+ if(x.send&&key!==known){
+ let ref=db.doc('users/'+account.uid+'/tasks/workday_daily_summary_v1')
+ try{
+ await db.runTransaction(async tx=>{
+ let doc=await tx.get(ref)
+ if(!live||epoch!==session)throw Error('stop')
+ let update=nextSummary(doc.exists?doc.data():null,x.day,x.count)
+ if(update)tx.set(ref,update)
+ })
+ known=key
+ }catch(e){
+ if(live&&epoch===session){say('Не удалось обновить сводку. Проверьте подключение и права записи.');await post('error')}
+ return
+ }
+ }
+ if(!live||epoch!==session)return
+ say('Связь работает · '+new Date().toLocaleTimeString('ru-RU')+'. Дней с занятостью — '+Object.keys(minutes).length+'. '+(x.send?'Сводка включена.':'Сводка выключена.'))
+ }catch(e){if(live&&epoch===session)say('Нет связи с программой. Проверьте разрешение на доступ к локальной сети в браузере и откройте подключение заново из «Рабочего дня».')}
+ finally{running=false;if(queued){queued=false;sync()}}
+}
+function start(){
+ if(live||!account)return
+ live=true;minutes=null;known='';el('start').hidden=true;el('stop').hidden=false;say('Получаю актуальные данные…')
+ let session=++epoch
+ unsubscribe=db.collection('users/'+account.uid+'/tasks').onSnapshot({includeMetadataChanges:true},snap=>{
+ if(!live||session!==epoch)return
+ if(snap.metadata.hasPendingWrites)return
+ minutes=snap.metadata.fromCache?null:collect(snap.docs,new Date())
+ sync()
+ },()=>{if(live&&session===epoch){post('error').catch(()=>{});halt('Нет доступа к задачам. Проверьте аккаунт и правила доступа.')}})
+ timer=setInterval(sync,30000)
+}
+function boot(){
+ if(!pair||+pair[1]<1024||+pair[1]>65535||window!==window.top){say('Откройте «Рабочий день» на компьютере и нажмите «Мой планировщик» → «Подключить».');return}
+ try{
+ firebase.initializeApp(window.PLANNER_FIREBASE);db=firebase.firestore();auth=firebase.auth()
+ auth.onAuthStateChanged(u=>{
+ if(live)halt('Аккаунт изменился')
+ account=u;el('login').hidden=!!u;el('start').hidden=!u
+ el('account').textContent=u?u.email||'Аккаунт планировщика':''
+ say(u?'Проверьте аккаунт и подтвердите обмен с открытой программой на этом компьютере.':'Войдите в тот же аккаунт, что и на телефоне.')
+ })
+ el('login').onclick=()=>auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()).catch(()=>say('Вход не завершён. Разрешите всплывающее окно или войдите на основной странице планировщика.'))
+ el('start').onclick=start
+ el('stop').onclick=()=>halt('Обмен остановлен. Чтобы убрать сохранённую занятость, отключите связь в программе.')
+ window.addEventListener('pagehide',()=>halt('Обмен остановлен.'))
+ }catch(e){say('Не удалось загрузить планировщик. Проверьте подключение к интернету и config.js.')}
+}
+boot()
+</script></body></html>
