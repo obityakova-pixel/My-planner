@@ -325,7 +325,7 @@ dialog h3{font-family:var(--font-display);font-size:21px;margin:0}
 .duration-box small[role=alert]{color:var(--ink);font-weight:600}
 .linked46{border-left:4px solid #1c9288}.branch46,.branch46 label{display:flex;align-items:center;gap:9px}.branch46{justify-content:space-between;padding:8px 0;border-top:1px solid #cfcfcf66}.branch46 input{width:22px;height:22px;accent-color:#147c72;flex-shrink:0}.branch46 button{white-space:nowrap}.branch46 label{flex:1;overflow-wrap:anywhere}.branch46 label:has(:checked){opacity:.6;text-decoration:line-through}.edit46{display:grid;gap:14px;padding:20px}.edit46 input{width:100%;padding:10px}
 .steps47{margin:0 0 9px;padding:5px 11px;background:rgba(63,155,141,.09);border-radius:12px;text-align:left}.steps47 summary{padding:7px 0;cursor:pointer;font-size:14px}.steps47 summary span{display:block;margin-top:4px;font-size:13px;overflow-wrap:anywhere}.steps47 progress{width:26%;height:8px;margin-left:10px;vertical-align:middle;accent-color:#228674}.steps47 label{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer;border-top:1px solid #8882;font-size:15px}.steps47 input{width:21px;height:21px;accent-color:#187c70;flex-shrink:0}.steps47 label span{overflow-wrap:anywhere}.steps47 input:checked+span{opacity:.68;text-decoration:line-through}.steps47 small{display:block;padding:6px 0;line-height:1.45}.linked46 .body{min-width:0}
-</style>
+.bulk48,.overview48{border-radius:14px;border:1px solid #40897040;background:#e2f4ee;color:#194f49;margin:9px 0;padding:10px 12px}.bulk48 summary{cursor:pointer;padding:6px 0;overflow-wrap:anywhere}.bulk48 b{white-space:nowrap;font-size:13px}.bulk48 label{display:flex;align-items:center;gap:9px;min-height:43px;border-top:1px solid #2a79732e}.bulk48 input{width:21px;height:21px;accent-color:#137566}.pick48,.q48{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:9px 0}.q48,.overview48 small{font-size:12px;line-height:1.45}.q48:empty{display:none}.overview48 small{display:block}.switch48{background:#fff7ec;border-radius:15px;padding:5px}.linked46 .pick48 .btn,.bulk48 .btn,.switch48 .btn{min-height:36px}.time48{display:grid;grid-template-columns:1fr 1fr;gap:9px}.time48 input{max-width:100%;min-width:0;width:100%}.time48 label{min-width:0}.tag48{font-size:12px;color:#246757;display:block}.item .branch46{flex-wrap:wrap}.branch46 label{min-width:42%}</style>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
@@ -390,6 +390,9 @@ dialog h3{font-family:var(--font-display);font-size:21px;margin:0}
       <label class="fld"><span>Напомнить за, дней</span><input type="number" id="f-remind" min="0" max="90" value="7"></label>
     </div>
     <div class="duration-box" id="f-time-block">
+    <label class="fld"><span>Назначение</span><select id="f-role48"><option value="personal">Личное</option><option value="busy">Личное в рабочее время</option><option value="work">Рабочее</option><option value="remind">Напоминание</option></select></label>
+    <div class="time48"><label class="fld">Начало<input type="time" id="f-begin48"></label><label class="fld">Окончание<input type="time" id="f-end48"></label></div>
+    <small>Время необязательно. Укажите обе границы в пределах дня или только длительность.</small>
       <div class="duration-row"><label for="f-minutes">Сколько времени займёт</label><input id="f-minutes" type="number" inputmode="numeric" min="1" max="1440" step="1" placeholder="—" aria-describedby="f-time-hint"><span>мин</span></div>
       <div class="duration-options" id="f-presets">
         <button type="button" data-min="15">15 мин</button><button type="button" data-min="30">30 мин</button><button type="button" data-min="60">1 ч</button><button type="button" data-min="90">1,5 ч</button><button type="button" data-min="120">2 ч</button>
@@ -606,7 +609,7 @@ function completeTask(t,prevT){
     const nx=nextAfter(t.rule,t.due);const hist=(t.history||[]).concat([{due:t.due,at:today()}]).slice(-24);
     const units=(t.subs||[]).filter(s=>s.done).map(s=>s.doneAt||today());
     if(units.length)hist[hist.length-1].units=units;
-    const wd=timeSettings(t);hist[hist.length-1].wdMinutes=wd.include?wd.minutes:0;
+    const wd=timeSettings(t);hist[hist.length-1].wdMinutes=wd.include?wd.minutes:0;if(t.begin48&&t.end48)Object.assign(hist[hist.length-1],{begin48:t.begin48,end48:t.end48});
     const subs=(t.subs||[]).map(s=>Object.assign({},s,{done:false,doneAt:null}));
     saveTask(t.id,Object.assign({},t,{due:nx,history:hist,status:'todo',done:false,subs}));
     toast(`Готово. Следующий раз: ${fmtDate(nx)}`,()=>saveTask(t.id,prev));
@@ -630,7 +633,7 @@ function setHeader(){
   document.getElementById('quote').textContent=QUOTES[((dayNum*7)%QUOTES.length+QUOTES.length)%QUOTES.length];
   document.querySelectorAll('#tabs button').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.view===S.view)));
 }
-const activeTasks=kind=>[...S.tasks.values()].filter(t=>t.kind===kind&&!t.done).sort((a,b)=>(a.due||'9999').localeCompare(b.due||'9999')||prioN(a)-prioN(b));
+const activeTasks=kind=>[...S.tasks.values()].filter(t=>!t.workdayBridge&&t.kind===kind&&!t.done).sort((a,b)=>(a.due||'9999').localeCompare(b.due||'9999')||prioN(a)-prioN(b));
 const prioN=t=>t.priority==='high'?0:t.priority==='low'?2:1;
 const checkSvg='<svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
 
@@ -686,57 +689,218 @@ function stepPatch47(t,i,on){
  }
  return patch
 }
-async function checkStep47(el){
- const t=S.tasks.get(el.dataset.id),index=+el.dataset.index,on=el.checked
- if(!t?.origin46||busy47.has(t.id)){el.checked=!on;return}
- if(t.done&&!on&&!confirm('Вернуть дело в работу по филиалу «'+t.unit46+'»?')){el.checked=true;return}
- expanded47.add(t.id);busy47.add(t.id)
- const wrap=el.closest('.steps47')
- wrap.querySelectorAll('input').forEach(x=>x.disabled=true)
+
+const vault48=k=>'planner48.'+(S.user?.uid||'guest')+'.'+k
+function read48(k,f){try{return JSON.parse(localStorage.getItem(vault48(k))||'null')??f}catch{return f}}
+function store48(k,v){try{localStorage.setItem(vault48(k),JSON.stringify(v));return true}catch{toast('Не хватает места для сохранения. Проверьте память устройства.');return false}}
+const group48=t=>t.origin46&&t.group46?JSON.stringify([t.group46,t.due,t.title,t.deadline46]):t.id
+const taskCount48=a=>new Set(a.map(group48)).size
+const keyStep48=(t,i)=>{let names=t.steps47.map(s=>s.trim().toLowerCase().replace(/\s+/g,' '));return JSON.stringify([names[i],names.slice(0,i).filter(n=>n===names[i]).length])}
+const modes48=new Set(),selections48=new Map()
+let saving48=false,problem48='',lastSave48=''
+const rnd48=()=>crypto.randomUUID().replaceAll('-','')
+function addQueue48(rows,bulk=false,undo=false){
+ if(!rows.length)return
+ let q=read48('queue',[])
+ const op={id:rnd48(),day:today(),rows,bulk,undo}
+ if(!store48('queue',[...q,op]))return
+ if(bulk)store48('undo',op)
+ if(undo)store48('undo',null)
+ render();flush48()
+}
+function op48(t,i,on){
+ return {id:t.id,i,on,steps:t.steps47,title:t.title,unit:t.unit46,old:t.marks47.includes(i),wasDone:t.done,stage:t.stage46||0,rev:rnd48()}
+}
+function projection48(t){
+ let x=t
+ for(let job of read48('queue',[]))for(let r of job.rows){
+  if(r.id!==t.id||r.erase||r.event)continue
+  try{x={...x,...(r.patch||stepPatch47(x,r.i,r.on)),rev46:r.rev,pending48:true}}catch{}
+ }
+ return x
+}
+async function flush48(){
+ if(saving48||!S.fs||!navigator.onLine)return
+ let q=read48('queue',[]),op=q[0]
+ if(!op||op.conflict)return
+ let user=S.user?.uid,base=S.base
+ saving48=true
  try{
-  const ref=S.fs.doc(S.base+'tasks/'+t.id)
-  await S.fs.runTransaction(async tx=>{
-   const doc=await tx.get(ref),fresh=doc.exists&&doc.data()
-   if(!fresh?.origin46||fresh.title!==t.title||fresh.unit46!==t.unit46||JSON.stringify(fresh.steps47)!==JSON.stringify(t.steps47))throw Error('changed')
-   tx.update(ref,{...stepPatch47(fresh,index,on),rev46:crypto.randomUUID().replaceAll('-','')})
-  })
- }catch(e){el.checked=!on;toast(e.message==='changed'?'Список изменился. Проверьте шаги ещё раз.':'Шаг не сохранён. Проверьте подключение.')}
- finally{
-  busy47.delete(t.id)
-  main.querySelectorAll('.steps47').forEach(x=>{if(x.dataset.link===t.id)x.querySelectorAll('input').forEach(input=>input.disabled=!!(S.tasks.get(t.id)?.done&&t.report46))})
+ const refs=op.rows.map(r=>S.fs.doc(base+'tasks/'+r.id))
+ await S.fs.runTransaction(async tx=>{
+  const docs=await Promise.all(refs.map(ref=>tx.get(ref)))
+  if(user!==S.user?.uid)throw Error('changed')
+  for(let j=0;j<op.rows.length;j++){
+   let r=op.rows[j],doc=docs[j],t=doc.exists?doc.data():null,ref=refs[j]
+   if(r.event){
+    if(t&&!t.pause48)throw Error('changed')
+    if(!t||!t.ended48)tx.set(ref,r.event)
+    continue
+   }
+   if(t?.rev46===r.rev||r.erase&&!t)continue
+   if(!t?.origin46||t.title!==r.title||t.unit46!==r.unit)throw Error('changed')
+   if(r.patch||r.erase){
+    if(t.rev46!==r.expected)throw Error('changed')
+    if(r.erase)tx.delete(ref);else tx.update(ref,{...r.patch,rev46:r.rev})
+    continue
+   }
+   if(JSON.stringify(t.steps47)!==JSON.stringify(r.steps)||(t.report46&&t.done))throw Error('changed')
+   if(op.undo&&t.rev46!==r.guard)throw Error('changed')
+   if(t.marks47.includes(r.i)===r.on){if(op.bulk)throw Error('changed');continue}
+   if(t.done!==r.wasDone&&!op.undo)throw Error('changed')
+   let patch=stepPatch47(t,r.i,r.on)
+   if(op.undo&&t.report46&&t.stage46===r.afterStage)patch.stage46=r.stage
+   if(patch.done)patch.doneAt=op.day
+   tx.update(ref,{...patch,rev46:r.rev})
+  }
+ })
+ if(user!==S.user?.uid)return
+ store48('queue',read48('queue',[]).filter(a=>a.id!==op.id))
+ lastSave48=new Date().toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})
+ problem48=''
+ }catch(e){
+  if(user!==S.user?.uid)return
+  if(e.message==='changed'||['permission-denied','not-found'].includes(e.code)){
+   let a=read48('queue',[]);let item=a.find(o=>o.id===op.id)
+   if(item){item.conflict=true;store48('queue',a)}
+   problem48='Изменения требуют проверки'
+  }else problem48='Ожидаю соединения'
+ }finally{saving48=false;if(user===S.user?.uid){render();if(!problem48)setTimeout(flush48,100)}}
+}
+function undoBatch48(){
+ const op=read48('undo',null)
+ if(!op)return
+ const rows=op.rows.map(v=>({...v,guard:v.rev,on:false,old:true,rev:rnd48(),afterStage:stepPatch47({marks47:[],steps47:v.steps,stage46:v.stage,report46:true},v.i,true).stage46}))
+ if(!confirm('Снять только отметки последнего действия · '+rows.length+'?'))return
+ addQueue48(rows,false,true)
+}
+function queueBar48(){
+ const q=read48('queue',[]),conf=q[0]?.conflict
+ const n=q.reduce((s,o)=>s+o.rows.length,0)
+ let msg=conf?'Нужна проверка · '+esc(q[0].rows[0]?.title||'Отметки'):!navigator.onLine?'Нет сети':n?(problem48||'Передаю изменения'):lastSave48?'Отправлено · '+lastSave48:''
+ return `<div class="q48">${msg}${n?' · в очереди '+n:''}${conf?'<button class="btn ghost sm" data-act="resolve48">Проверить</button>':n?'<button class="btn ghost sm" data-act="retry48">Повторить</button>':''}${read48('undo',null)?'<button class="btn ghost sm" data-act="undo48">Отменить массовую отметку</button>':''}</div>`
+}
+function resolve48(){
+ let q=read48('queue',[]),job=q[0];if(!job)return
+ const text=job.rows.map(r=>(r.unit||'')+' · '+(r.steps?.[r.i]||r.title||'изменение')).join('\n')
+ if(confirm('Данные изменились. Проверьте записи на компьютере.\n'+text+'\n\nОставить текущие данные сервера и убрать только это действие из очереди?')){
+  store48('queue',q.slice(1));if(read48('undo',null)?.id===job.id)store48('undo',null)
+  problem48='';render();flush48()
+ }
+}
+window.addEventListener('online',()=>{render();flush48()})
+window.addEventListener('offline',()=>render())
+setInterval(flush48,12000)
+function stepTable48(list){
+ const m=new Map()
+ for(let t of list)(t.steps47||[]).forEach((name,i)=>{
+  const k=keyStep48(t,i);if(!m.has(k))m.set(k,{name,a:[]})
+  m.get(k).a.push({t,i})
+ })
+ return [...m.values()].map(({name,a})=>{
+  const first=a[0],key=first.t.id+':'+first.i,ready=a.filter(({t,i})=>!t.done&&!t.marks47.includes(i))
+  const picked=selections48.get(key)
+  return `<details class="bulk48" data-bkey="${esc(key)}" ${picked?'open':''}><summary>${esc(name)} <b>${a.length-ready.length} из ${a.length}</b></summary>
+  ${a.map(({t,i})=>`<label><input type="checkbox" data-slot="${i}" data-doc="${esc(t.id)}" ${t.done||t.marks47.includes(i)?'checked disabled':picked&&!picked.has(t.id)?'':'checked'}>${esc(t.unit46)}${t.done||t.marks47.includes(i)?' · готово':''}</label>`).join('')}
+  ${ready.length?`<div class="pick48"><button class="btn ghost sm" data-act="select48">Все</button><button class="btn ghost sm" data-act="none48">Снять выбор</button><button class="btn sm" data-act="batch48">Отметить выбранные</button></div>`:''}</details>`
+ }).join('')
+}
+function savePick48(el){selections48.set(el.dataset.bkey,new Set([...el.querySelectorAll('input:enabled:checked')].map(c=>c.dataset.doc)))}
+main.addEventListener('toggle',e=>{let el=e.target;if(!el.isConnected||!el.matches('.bulk48'))return;if(el.open)savePick48(el);else selections48.delete(el.dataset.bkey)},true)
+main.addEventListener('change',e=>{let el=e.target.closest('.bulk48');if(el)savePick48(el)})
+function action48(a,b,t){
+ if(a==='undo48')return undoBatch48()
+ if(a==='retry48')return flush48()
+ if(a==='resolve48')return resolve48()
+ if(a==='mode48'){const k=group48(t);if(b.dataset.by==='steps')modes48.add(k);else modes48.delete(k);render();return}
+ if(a==='filter48'){store48('filter',b.dataset.by);render();return}
+ if(a==='pause48')return pause48()
+ if(a==='fold48'){store48('fold',!read48('fold',false));render();return}
+ let el=b.closest('.bulk48');if(!el)return
+ if(a==='select48'||a==='none48'){el.querySelectorAll('input:enabled').forEach(i=>i.checked=a==='select48');savePick48(el);return}
+ if(a==='batch48'){
+  const rows=[...el.querySelectorAll('input:enabled:checked')].map(c=>op48(projection48(S.tasks.get(c.dataset.doc)),+c.dataset.slot,true))
+  if(!rows.length)return toast('Выберите филиалы')
+  selections48.delete(el.dataset.bkey)
+  addQueue48(rows,true)
  }
 }
 
+function pause48(){
+ let active=activePause48(),id=active?.id||'pause48_'+rnd48()
+ let event={workdayBridge:48,kind:'pause',pause48:active?.pause48||Date.now(),ended48:active?Date.now():0,done:true,title:'Перерыв'}
+ addQueue48([{id,event}])
+}
+function activePause48(){
+ const m=new Map([...S.tasks].filter(([id,v])=>v.pause48))
+ for(let op of read48('queue',[]))for(let r of op.rows)if(r.event)m.set(r.id,{...r.event,id:r.id})
+ return [...m.values()].find(t=>!t.ended48)
+}
+function filterBar48(){
+ let filter=read48('filter','all'),active=activePause48()
+ return `<div class="pick48 switch48">${[['all','Всё'],['personal','Личное'],['work','Рабочий день']].map(([k,label])=>`<button class="btn sm ${filter===k?'':'ghost'}" data-act="filter48" data-by="${k}">${label}</button>`).join('')}</div>
+ ${filter!=='personal'||active?`<div class="pick48"><button class="btn sm ghost" data-act="pause48">${active?'Вернуться к работе · '+Math.max(0,Math.floor((Date.now()-active.pause48)/60000))+' мин':'Меня отвлекли'}</button>${filter==='all'?`<button class="btn sm ghost" data-act="fold48">${read48('fold',false)?'Развернуть работу':'Свернуть работу'}</button>`:''}</div>`:''}`
+}
+function work48(t){return t.origin46||t.workdayVisible||t.role48==='work'||t.kind==='report'&&t.role48!=='personal'&&t.role48!=='busy'}
+function filterTask48(t){
+ let f=read48('filter','all')
+ return f==='all'?(read48('fold',false)?!work48(t):true):f==='work'?work48(t):!work48(t)
+}
+function summary48(){
+ if(read48('filter','all')==='personal')return ''
+ const a=[...S.tasks.values()].filter(x=>x.origin46&&x.due<=today()),p=a.filter(t=>!t.done)
+ let v=S.tasks.get('workday_daily_summary_v1')
+ let stats=v?.due===today()&&v.stats48
+ if(!a.length&&!stats)return ''
+ return `<div class="overview48"><strong>Рабочий день</strong><br>${stats?`Осталось видов работы · ${+stats.types} &nbsp; · &nbsp; ${durationText(+stats.left)||'0 мин'}<br>Срок сегодня или раньше · ${+stats.urgent} &nbsp; · &nbsp; ${stats.risk?'Нужна разгрузка':'По плану'}<small>Сводка с компьютера · ${esc(stats.time||'')}</small>`:`На телефоне · ${taskCount48(p)} видов работы · ${p.length} заданий<br>Осталось ${durationText(p.reduce((n,t)=>n+(t.left48??t.minutes46),0))||'0 мин'}`}</div>`
+}
+const clock48=s=>s?Number(s.slice(0,2))*60+Number(s.slice(3)):0
+function assignRole48(role){
+ F('include').checked=['busy','work'].includes(role)
+ F('visible').checked=['work','remind'].includes(role)
+ timeHint()
+}
+function syncRole48(){
+ F('role48').value=F('visible').checked?(F('include').checked?'work':'remind'):(F('include').checked?'busy':'personal')
+}
+function range48(){
+ const from=F('begin48').value,to=F('end48').value
+ if(from&&to&&clock48(to)>clock48(from))F('minutes').value=clock48(to)-clock48(from)
+ F('minutes').readOnly=!!(from||to)
+ timeHint()
+}
+
+function checkStep47(el){
+ let t=projection48(S.tasks.get(el.dataset.id)),i=+el.dataset.index
+ if(t.done&&!el.checked&&!confirm('Вернуть дело в работу по филиалу «'+t.unit46+'»?')){el.checked=true;return}
+ expanded47.add(t.id);addQueue48([op48(t,i,el.checked)])
+}
 function workList46(rows){
  const active=new Map(),out=[]
- const group=t=>JSON.stringify([t.group46,t.due,t.title,t.deadline46])
+ const group=group48
  for(const t of rows){
   if(!t.origin46){out.push(workItem(t));continue}
   const k=t.group46?group(t):t.id
   if(active.has(k))continue
   active.set(k,true)
   const list=t.group46?[...S.tasks.values()].filter(x=>x.origin46&&group(x)===k):[t]
+  for(let i=0;i<list.length;i++)list[i]=projection48(list[i])
   list.sort((a,b)=>String(a.unit46).localeCompare(String(b.unit46),'ru',{numeric:true}))
   let done=list.filter(x=>x.done).length
   out.push(`<div class="item linked46"><div class="body"><div class="title">${esc(t.title)}</div>
-  <div class="meta"><span class="tag">Рабочий день</span><span>${fmtDate(t.due)} · до ${fmtDate(t.deadline46)}</span><span>${done} из ${list.length} · осталось ${list.filter(x=>!x.done).reduce((n,x)=>n+x.minutes46,0)} мин</span></div>
-  ${list.map(x=>`<div class="branch46"><label><input type="checkbox" data-act="branch46" data-id="${esc(x.id)}" ${x.done?'checked':''}><span>${esc(x.unit46)}${x.report46?' · '+['К подготовке','Подготовлен','Отправлен','Принят'][x.stage46]:''}</span></label><button class="btn ghost sm" data-act="edit" data-id="${esc(x.id)}">${x.minutes46} мин · ✎</button></div>${stepPanel47(x)}`).join('')}</div></div>`)
+  <div class="meta"><span class="tag">Рабочий день</span><span>${fmtDate(t.due)} · до ${fmtDate(t.deadline46)}</span><span>${done} из ${list.length} · осталось ${list.filter(x=>!x.done).reduce((n,x)=>n+(x.left48??x.minutes46),0)} мин</span></div>
+  ${list.some(x=>x.steps47?.length)?`<div class="pick48"><button class="btn sm ${modes48.has(k)?'ghost':''}" data-act="mode48" data-by="branches" data-id="${esc(t.id)}">По филиалам</button><button class="btn sm ${modes48.has(k)?'':'ghost'}" data-act="mode48" data-by="steps" data-id="${esc(t.id)}">По шагам</button></div>`:''}
+  <small class=tag48>${list.some(x=>x.pending48)?'В очереди':list.some(x=>x.ack48!==x.rev46)?'Ждёт подтверждения компьютера':'✓ На компьютере'}</small>
+  ${modes48.has(k)&&list.some(x=>x.steps47?.length)?stepTable48(list):list.map(x=>`<div class="branch46"><label><input type="checkbox" data-act="branch46" data-id="${esc(x.id)}" ${x.done?'checked':''}><span>${esc(x.unit46)}${x.report46?' · '+['К подготовке','Подготовлен','Отправлен','Принят'][x.stage46]:''}</span></label><button class="btn ghost sm" data-act="edit" data-id="${esc(x.id)}">${x.minutes46} мин · ✎</button></div>${stepPanel47(x)}`).join('')}</div></div>`)
  }
  return out.join('')
 }
-async function update46(t,patch){
- try{
-  const ref=S.fs.doc(S.base+'tasks/'+t.id)
-  await S.fs.runTransaction(async tx=>{
-   const d=await tx.get(ref)
-   if(!d.exists||!d.data().origin46||d.data().rev46!==t.rev46)throw Error('changed')
-   if(!patch)tx.delete(ref)
-   else tx.update(ref,{...patch,rev46:crypto.randomUUID().replaceAll('-','')})
-  })
-  toast(patch?'Сохранено. Рабочий день получит изменения при подключении.':'Убрано с телефона. В рабочей программе дело сохранено.')
- }catch(e){render();toast(e.message==='changed'?'Дело уже изменилось. Проверьте его заново.':'Не удалось сохранить. Проверьте соединение.')}
+function update46(t,patch){
+ t=projection48(t)
+ addQueue48([{id:t.id,title:t.title,unit:t.unit46,expected:t.rev46,rev:rnd48(),patch,erase:!patch}])
 }
 function toggle46(t,on){
+ t=projection48(t)
  if(busy47.has(t.id)){render();return}
  if(on&&!t.report46&&t.steps47?.length&&t.steps47.length!==(t.marks47||[]).length&&!confirm('Завершить дело и отметить все шаги для «'+t.unit46+'»?')){render();return}
  if(on&&t.report46&&!confirm('Подтверждаете, что отчёт «'+t.title+'» принят? '+t.unit46)){render();return}
@@ -773,7 +937,7 @@ function workItem(t){
   const meta=[];
   if(t.due)meta.push(`<span class="${od?'due-bad':t.due===td?'due-warn':''}">${od?relDay(t.due):fmtDate(t.due)+(diff(td,t.due)<=1&&!od?' · '+relDay(t.due):'')}</span>`);
   if(t.rule&&t.rule.type!=='none')meta.push(`<span>↻ ${esc(ruleText(t.rule))}</span>`);
-  if(timeTag(t))meta.push(timeTag(t))
+  if(t.begin48&&t.end48)meta.push('<b>'+esc(t.begin48)+'–'+esc(t.end48)+'</b>');if(timeTag(t))meta.push(timeTag(t))
   if(t.priority==='high')meta.push('<span class="tag hi">ВАЖНО</span>');
   const subs=t.subs||[];const sd=subs.filter(s=>s.done).length;
   if(subs.length)meta.push(`<span class="prog"><i><b style="width:${Math.round(sd/subs.length*100)}%"></b></i>${sd} из ${subs.length}</span>`);
@@ -811,12 +975,12 @@ function habitTodayRow(h){
 function viewToday(){
   const td=today();
   const hs=S.habits.filter(h=>habitOn(h,td));const hDone=hs.filter(h=>getLog(h.id,td)==='done').length;
-  const work=activeTasks('work');const wToday=work.filter(t=>t.due&&t.due<=td);const wOver=work.filter(t=>t.due&&t.due<td).length;
-  const reps=activeTasks('report').filter(t=>t.due&&diff(td,t.due)<=(t.remindDays??7));
+  const work=activeTasks('work').filter(filterTask48);const wToday=work.filter(t=>t.due&&t.due<=td);const wOver=taskCount48(work.filter(t=>t.due&&t.due<td));
+  const reps=activeTasks('report').filter(filterTask48).filter(t=>t.due&&diff(td,t.due)<=(t.remindDays??7));
   const wSoon=work.filter(t=>t.due&&t.due>td&&diff(td,t.due)<=3);
-  return `
+  return `${filterBar48()}${summary48()}
   <div class="pills">
-    <span class="pill c-work">Дела на сегодня <b>${wToday.length}</b></span>
+    <span class="pill c-work">Видов работы сегодня <b>${taskCount48(wToday)}</b></span>
     ${wOver?`<span class="pill bad">Просрочено <b>${wOver}</b></span>`:''}
     <span class="pill c-habit">Трекер <b>${hDone} из ${hs.length}</b></span>
     <span class="pill c-report">Отчётность скоро <b>${reps.length}</b></span>
@@ -869,7 +1033,7 @@ function viewHabits(){
 /* ---------- completed items and restoring them ---------- */
 function doneEntries(kind){
   const out=[];
-  S.tasks.forEach(t=>{if(t.kind!==kind)return;const hist=t.history||[];
+  S.tasks.forEach(t=>{if(t.kind!==kind||t.workdayBridge)return;const hist=t.history||[];
     hist.forEach((h,i)=>out.push({t,at:h.at,due:h.due,n:(h.units||[]).length,revert:!t.done&&i===hist.length-1}));
     if(t.done)out.push({t,at:t.doneAt||'',due:t.due,n:(t.subs||[]).length,revert:true});
   });
@@ -893,12 +1057,12 @@ function revertTask(t){
 }
 
 function viewWork(){
-  const td=today();const all=activeTasks('work');
+  const td=today();const all=activeTasks('work').filter(filterTask48);
   const groups=[['Просрочено',t=>t.due&&t.due<td],['Сегодня',t=>t.due===td],['Завтра',t=>t.due===addDays(td,1)],['На этой неделе',t=>t.due&&t.due>addDays(td,1)&&diff(td,t.due)<=7],['Позже',t=>t.due&&diff(td,t.due)>7],['Без срока',t=>!t.due]];
-  const done=doneEntries('work');
+  const done=doneEntries('work').filter(e=>filterTask48(e.t));
   const rec=all.filter(t=>t.rule&&t.rule.type!=='none').length;
-  return `<section class="sec sec-work"><h2>Рабочие дела <small><button class="btn sm primary" data-act="new" data-kind="work">+ Новое дело</button></small></h2>
-    <div class="pills" style="margin-bottom:6px"><span class="pill">Активных <b>${all.length}</b></span><span class="pill">Регулярных <b>${rec}</b></span></div>
+  return `${filterBar48()}<section class="sec sec-work"><h2>Дела <small><button class="btn sm primary" data-act="new" data-kind="work">+ Новое дело</button></small></h2>
+    <div class="pills" style="margin-bottom:6px"><span class="pill">Видов работы <b>${taskCount48(all)}</b></span><span class="pill">Регулярных <b>${rec}</b></span></div>
     ${all.length?groups.map(([g,f])=>{const it=all.filter(f);return it.length?`<div class="label">${g}</div><div class="list">${workList46(it)}</div>`:''}).join(''):'<div class="empty">Дел пока нет. Нажмите «+ Новое дело». Для регулярного дела выберите повтор: каждый день, по будням, раз в месяц и т. п.</div>'}
     <div style="margin-top:18px"><button class="btn ghost sm" data-act="showdone">${S.showDone?'Скрыть выполненные':'Показать выполненные'} (${done.length})</button></div>
     ${S.showDone&&done.length?`<p class="muted" style="margin:8px 0;font-size:13px">Отметили по ошибке? Нажмите «Вернуть в работу». У регулярного дела вернётся прежний срок.</p><div class="list">${done.slice(0,50).map(doneRow).join('')}</div>`:''}
@@ -939,6 +1103,7 @@ function closedIn(from,to){
   // every sub-item counts as a separate unit of work; an item without sub-items counts as one
   const work=[],reps=[];const tot={work:0,reps:0,onTime:0};
   S.tasks.forEach(t=>{
+    if(t.workdayBridge)return
     const push=(dates,due,whole,ofN)=>{const inR=dates.filter(d=>d&&d>=from&&d<=to);if(!inR.length)return;
       const rec={title:t.title,at:inR.slice().sort().pop(),due,agency:t.agency,n:inR.length,of:ofN,whole};
       if(t.kind==='report'){reps.push(rec);tot.reps+=inR.length;tot.onTime+=inR.filter(d=>!due||d<=due).length}else{work.push(rec);tot.work+=inR.length}};
@@ -958,7 +1123,7 @@ function viewSummary(){
   const hs=S.habits.map(h=>Object.assign({h},habitStats(h,R.from,R.to)));
   const best=hs.reduce((m,x)=>Math.max(m,x.best),0);
   const isNow=S.sumOff===0;const future=R.from>td;
-  const overdue=isNow?[...S.tasks.values()].filter(t=>!t.done&&t.due&&t.due<td).length:0;
+  const overdue=isNow?taskCount48([...S.tasks.values()].filter(t=>!t.workdayBridge&&!t.done&&t.due&&t.due<td)):0;
   // chart buckets
   let bars=[];
   if(P==='week'||P==='month'){for(let d=R.from;d<=R.to;d=addDays(d,1)){const x=d>td?{pct:null,plan:0,done:0}:dayPct(d,d);bars.push({key:d,lab:String(+d.slice(8)),sub:P==='week'?DOWS[dow(d)-1]:'',tip:`${fmtDate(d)}: ${x.pct===null?'нет данных':x.done+' из '+x.plan+' · '+x.pct+'%'}`,pct:x.pct,today:d===td})}}
@@ -1001,12 +1166,13 @@ function render(){
   if(!(r.tasks&&r.habits&&r.logs)){main.innerHTML=`<div class="empty">${S.offline?'Не получается связаться с хранилищем. Проверьте интернет, данные появятся сами.':'Загружаю ваши привычки, дела и сроки отчётности…'}</div>`;return}
   const active=document.activeElement&&document.activeElement.id;
   const first=S.tasks.size===0&&S.habits.length===0;
-  const html=(S.offline?'<div class="banner">Нет связи с интернетом: изменения сохранятся и отправятся, когда связь появится.</div>':'')+
+  const html=(S.offline?'<div class="banner">Нет связи с интернетом. Проверьте очередь перед выходом.</div>':'')+
     (first?'<div class="banner">Планировщик пока пуст. Чтобы перенести ваши дела, привычки и отчётность, нажмите «Загрузить копию» вверху и выберите файл <b>перенос-данных.json</b>.</div>':'')+
     (S.view==='notes'?viewNotes():S.view==='summary'?viewSummary():S.view==='habits'?viewHabits():S.view==='work'?viewWork():S.view==='reports'?viewReports():viewToday());
   const keep={};main.querySelectorAll('#hadd-name,[data-keep]').forEach(el=>{if(el.id&&el.value)keep[el.id]=el.value});
   let sel=null;try{const ae=document.activeElement;if(ae&&ae.id&&typeof ae.selectionStart==='number')sel=[ae.selectionStart,ae.selectionEnd]}catch(e){}
-  main.innerHTML=html;
+  main.innerHTML=queueBar48()+html;
+  if(S.view==='today'&&read48('filter','all')==='work')main.querySelectorAll('.sec-habit,.sec-note,.pill.c-habit').forEach(x=>x.hidden=true)
   Object.entries(keep).forEach(([id,v])=>{const el=document.getElementById(id);if(el)el.value=v});
   if(active&&(active.startsWith('hadd')||active.startsWith('hn-')||active==='notes-q'||active==='nquick-t')){const el=document.getElementById(active);if(el){el.focus();if(sel)try{el.setSelectionRange(sel[0],sel[1])}catch(e){}}}
 }
@@ -1018,6 +1184,7 @@ main.addEventListener('click',e=>{
   const g=e.target.closest('[data-go]');if(g){go(g.dataset.go);return}
   const b=e.target.closest('[data-act]');if(!b||b.tagName==='INPUT')return;
   const a=b.dataset.act,id=b.dataset.id,t=id&&S.tasks.get(id),h=id&&S.habits.find(x=>x.id===id);
+  if(a.endsWith('48'))return action48(a,b,t)
   if(t?.origin46&&['complete','reopen'].includes(a))return toggle46(t,a==='complete');
   if(a==='complete'&&t){const left=(t.subs||[]).filter(s=>!s.done).length;if(left)toast(`Дело закроется само, когда будут отмечены все подпункты. Осталось: ${left}`);else completeTask(t)}
   else if(a==='reopen'&&t)saveTask(id,Object.assign({},t,{done:false,doneAt:null}));
@@ -1105,8 +1272,11 @@ function timeHint(error){
   hint.removeAttribute('role')
   hint.textContent=F('include').checked?(Number.isInteger(n)&&n>0&&n<=1440?'При подключении из плана на дату задачи вычтется '+durationText(n)+'.':'Выберите длительность и укажите дату задачи.'):F('visible').checked?'В плане будет видно дело без вычета времени.':'Без галочки время останется только в планировщике.'
 }
-F('presets').onclick=e=>{const b=e.target.closest('[data-min]');if(b){F('minutes').value=b.dataset.min;timeHint()}}
-F("visible").onchange=F('minutes').oninput=F('include').onchange=()=>timeHint()
+F('presets').onclick=e=>{const b=e.target.closest('[data-min]');if(b){if(F('minutes').readOnly)return toast('Сначала очистите время начала и окончания');F('minutes').value=b.dataset.min;timeHint()}}
+F("visible").onchange=F('include').onchange=()=>{syncRole48();timeHint()}
+F('minutes').oninput=()=>timeHint()
+F('role48').onchange=()=>assignRole48(F('role48').value)
+F('begin48').oninput=F('end48').oninput=range48
 F('due').addEventListener('change',()=>timeHint())
 function openForm(kind,t){
   if(t?.origin46)return edit46(t);
@@ -1116,7 +1286,8 @@ function openForm(kind,t){
   F('work-w').hidden=rep;F('rep-w').hidden=!rep;
   F('subs').value=t&&t.subs?t.subs.map(s=>s.t).join('\n'):'';renderLib();F('due-l').textContent=rep?'Ближайший срок сдачи':'Срок';
   F('title').value=t?t.title:'';F('due').value=t&&t.due?t.due:(rep?'':today());const time=timeSettings(t);F('note').value=time.note
-  F('time-block').hidden=!!t?.workdayBridge;F('minutes').value=time.minutes||'';F('include').checked=time.include;F("visible").checked=!!t?.workdayVisible;timeHint();
+  F('time-block').hidden=!!t?.workdayBridge;F('minutes').value=time.minutes||'';F('include').checked=time.include;F("visible").checked=!!t?.workdayVisible;syncRole48();if(!t&&!rep&&read48('filter','all')==='work'){F('role48').value='work';assignRole48('work')}
+ F('begin48').value=t?.begin48||'';F('end48').value=t?.end48||'';range48();
   F('prio').value=t&&t.priority||'normal';F('agency').value=t&&t.agency||'ФНС';F('remind').value=t&&t.remindDays!=null?t.remindDays:7;
   const r=t&&t.rule||{type:'none'};let rv=r.type;
   if(r.type==='months'){const ms=(r.months||[]).join();rv=ms==='1,2,3,4,5,6,7,8,9,10,11,12'?'monthly':ms==='1,4,7,10'?'quarterly':(r.months||[]).length===1?'yearly':'custom'}
@@ -1147,6 +1318,9 @@ document.getElementById('f').addEventListener('submit',e=>{
   const base=editing?JSON.parse(JSON.stringify(editing)):{kind:editKind,done:false,status:'todo',history:[],created:today()};
   const obj=Object.assign(base,{title,due,rule,note:F('note').value.trim()});
   if(!obj.workdayBridge){
+    const a48=F('begin48').value,b48=F('end48').value
+    if((a48||b48)&&(!due||!a48||!b48||clock48(b48)<=clock48(a48))){timeHint('Проверьте дату, начало и окончание встречи.');return}
+    range48();obj.begin48=a48;obj.end48=b48;obj.role48=F('role48').value
     const field=F('minutes'),min=field.valueAsNumber,include=F('include').checked
     if(field.validity.badInput||((include||field.value)&&(!Number.isInteger(min)||min<1||min>1440))){
       field.focus();timeHint('Укажите целое число минут от 1 до 1440.');return
@@ -1353,7 +1527,7 @@ fileIn.onchange=async()=>{
 };
 
 function boot(db){
-  S.db=db;render();
+  S.db=db;render();setTimeout(flush48,1000);
   const timer=setTimeout(()=>{S.offline=true;render()},10000);
   const ok=snap=>{if(!snap.metadata.fromCache){clearTimeout(timer);if(S.offline){S.offline=false}}};
   const fail=key=>e=>{console.error(e);S.ready[key]=true;clearTimeout(timer);render()};

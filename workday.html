@@ -6,7 +6,8 @@
 main{max-width:590px;margin:6vh auto;padding:25px}section{border-radius:24px;border:1px solid #eadfcd;background:#fffcf6;padding:26px;box-shadow:0 8px 35px #7355210c}small{color:#596c64}h1{font-size:28px;line-height:1.25}button,a{cursor:pointer;font:inherit;font-weight:600;color:#086659}button{border:none;border-radius:13px;background:#126856;color:white;padding:12px 19px;margin:5px 0}#status{background:#ddf3e9;padding:15px;border-radius:14px}code{padding:3px 6px;background:#ffebbd;border-radius:6px}#stop{background:#f5eadb;color:#663820}
 </style>
 <script>
-const supports47=new URLSearchParams(location.search).get('v')==='3016h'
+const supports48=new URLSearchParams(location.search).get('v')==='3100a'
+const supports47=supports48||new URLSearchParams(location.search).get('v')==='3016h'
 const supports46=supports47||new URLSearchParams(location.search).get('v')==='3015g'
 const supportsShared=supports46||new URLSearchParams(location.search).get('v')==='3014s'
 const pair=/^#(\d{1,5})\.([a-f0-9]{64})(?:\.(setup|auto))?$/.exec(location.hash)
@@ -32,6 +33,22 @@ history.replaceState(null,'',location.pathname)
 const el=id=>document.getElementById(id),say=x=>el('status').textContent=x
 let account=null,db,auth,unsubscribe,timer,live=false,spent={},minutes=null,running=false,queued=false,known='',epoch=0
 function localDate(d){return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')}
+function fixed48(t){
+ if(!supports48||![t?.begin48,t?.end48].every(s=>/^([01]\d|2[0-3]):[0-5]\d$/.test(s))||t.end48<=t.begin48)return
+ return [t.begin48,t.end48].map(x=>+x.slice(0,2)*60+(+x.slice(3)))
+}
+function extras48(rows){
+ let slots={},pauses=[]
+ for(let row of rows){
+ let t=row.data()
+ if(t.workdayBridge===48&&/^pause48_[a-f0-9]{32}$/.test(row.id)&&t.pause48>Date.now()-32*86400000)pauses.push({id:row.id,pause48:+t.pause48,ended48:+t.ended48||0})
+ if(t.origin46||t.workdayBridge||!t.includeInWorkday)continue
+ function add(e,x,done){let a=fixed48(e);if(a&&validDate45(x))(slots[x]??=[]).push([...a,done])}
+ add(t,t.done?t.doneAt:t.due,!!t.done)
+ for(let e of t.history||[])if(e?.wdMinutes)add(e,e.at,true)
+ }
+ return {meta48:true,slots,pauses}
+}
 function collect(rows,now,completed=false){
  let from=localDate(new Date(now.getFullYear(),now.getMonth(),now.getDate()-31)),to=localDate(new Date(now.getFullYear()+2,now.getMonth(),now.getDate()))
  let out={}
@@ -46,10 +63,10 @@ function collect(rows,now,completed=false){
    if(typeof x!=='string'||!/^\d{4}-\d\d-\d\d$/.test(x)||x<from||x>to||localDate(new Date(x+'T12:00:00'))!==x)return
    out[x]=Math.min(1440,(out[x]||0)+amount)
   }
-  if(!completed){if(!t.done)add(t.due)}
+  if(!completed){if(!t.done&&!fixed48(t))add(t.due)}
   else{
-   if(t.done)add(t.doneAt)
-   if(Array.isArray(t.history))for(const entry of t.history)add(entry?.at,entry?.wdMinutes??n)
+   if(t.done&&!fixed48(t))add(t.doneAt)
+   if(Array.isArray(t.history))for(const entry of t.history)if(!fixed48(entry))add(entry?.at,entry?.wdMinutes??n)
   }
  }
  return out
@@ -94,7 +111,7 @@ function nextAfter(rule,after){
 let items=[],pullTimer,executing=false
 function sharedTask(id,t){
  if(!t||t.origin46||t.workdayVisible!==true||t.workdayBridge||!id||id.includes('/')||!validDate45(t.due))return null
- return {id,title:String(t.title||''),due:t.due,done:!!t.done,at:t.doneAt||'',include:t.includeInWorkday===true,
+ return {id,...(supports48?{begin48:t.begin48||"",end48:t.end48||""}:{}),title:String(t.title||''),due:t.due,done:!!t.done,at:t.doneAt||'',include:t.includeInWorkday===true,
  min:Number.isInteger(t.workdayMinutes)?t.workdayMinutes:0,repeat:!!(t.rule&&t.rule.type!=='none'),
  left:(t.subs||[]).filter(s=>!s.done).length,report:t.kind==='report',total:(t.subs||[]).length}
 }
@@ -107,7 +124,7 @@ function patch45(t,c,day){
   if(t.rule&&t.rule.type!=='none'){
    const due=nextAfter(t.rule,t.due)
    if(!due||due<=t.due)throw Error('conflict')
-   const entry={due:t.due,at:day,wdMinutes:t.includeInWorkday?t.workdayMinutes:0}
+   const entry={...(fixed48(t)?{begin48:t.begin48,end48:t.end48}:{}),due:t.due,at:day,wdMinutes:t.includeInWorkday?t.workdayMinutes:0}
    if(t.subs?.length)entry.units=t.subs.map(s=>s.doneAt||day)
    return {...t,due,history:[...(t.history||[]),entry].slice(-24),status:'todo',done:false,doneAt:null,subs:(t.subs||[]).map(s=>({...s,done:false,doneAt:null}))}
   }
@@ -118,12 +135,12 @@ function patch45(t,c,day){
  const {title,due,min,include}=c.fields
  if(!title.trim()||!validDate45(due)||typeof include!=='boolean'||!Number.isInteger(min)||min<(include?1:0)||min>1440)throw Error('invalid')
  const base=t||{kind:'work',priority:'normal',status:'todo',created:day,done:false,note:'',history:[],subs:[],rule:{type:'none'}}
- return {...base,title:title.trim(),due,workdayVisible:true,includeInWorkday:include,workdayMinutes:min}
+ return {...base,...(fixed48(base)&&min!==base.workdayMinutes?{begin48:"",end48:""}:{}),title:title.trim(),due,workdayVisible:true,includeInWorkday:include,workdayMinutes:min}
 }
 
 function origin46(id,t){
  if(!/^wd46_[a-f0-9]{32}$/.test(id)||t?.origin46!==true)return null
- return {id,origin46:true,rev:t.rev46,title:t.title,unit:t.unit46,due:t.due,deadline:t.deadline46,ready:t.ready46,locked:t.locked46,minutes:t.minutes46,done:!!t.done,at:t.doneAt||'',group:t.group46,report:!!t.report46,stage:t.stage46||0,...(supports47?{steps47:t.steps47||[],marks47:t.marks47||[]}:{} )}
+ return {id,...(supports48?{ack48:t.ack48||"",left48:t.left48??t.minutes46}:{}),origin46:true,rev:t.rev46,title:t.title,unit:t.unit46,due:t.due,deadline:t.deadline46,ready:t.ready46,locked:t.locked46,minutes:t.minutes46,done:!!t.done,at:t.doneAt||'',group:t.group46,report:!!t.report46,stage:t.stage46||0,...(supports47?{steps47:t.steps47||[],marks47:t.marks47||[]}:{} )}
 }
 async function write46(c,user,session){
  if(!supports46||user.uid!==c.account||!Array.isArray(c.rows)||!c.rows.length||c.rows.length>100)throw Error('invalid')
@@ -143,7 +160,7 @@ async function write46(c,user,session){
  const steps47=supports47?next.steps47:old?.steps47||[]
  const marks47=supports47?next.marks47:next.done?steps47.map((_,i)=>i):old?.done?[]:old?.marks47||[]
  const retain47=old?.done&&next.done&&JSON.stringify(old.steps47)===JSON.stringify(steps47)
- tx.set(r,{steps47,marks47,...(retain47&&Array.isArray(old.before47)?{before47:old.before47}:{}),...(retain47&&Number.isInteger(old.prior46)?{prior46:old.prior46}:{}),kind:'work',rule:{type:'none'},priority:'normal',history:[],subs:[],note:'',created:old?.created||localDate(new Date()),status:'todo',
+ tx.set(r,{...(supports48?{ack48:next.rev,left48:next.left48??next.minutes}:{}),steps47,marks47,...(retain47&&Array.isArray(old.before47)?{before47:old.before47}:{}),...(retain47&&Number.isInteger(old.prior46)?{prior46:old.prior46}:{}),kind:'work',rule:{type:'none'},priority:'normal',history:[],subs:[],note:'',created:old?.created||localDate(new Date()),status:'todo',
  title:next.title,due:next.due,done:next.done,doneAt:next.at||null,origin46:true,rev46:next.rev,unit46:next.unit,deadline46:next.deadline,ready46:next.ready,
  locked46:next.locked,minutes46:next.minutes,group46:next.group,report46:next.report,stage46:next.stage,includeInWorkday:false,workdayVisible:false})
  }
@@ -159,7 +176,15 @@ async function exchange45(){
   if(!r.command||!live||session!==epoch||account!==user)return
   let c=JSON.parse(r.command),status='saved'
   try{
-   if(c.action==='sync46')await write46(c,user,session)
+   if(c.action==='pause48'&&supports48&&user.uid===c.account&&/^pause48_[a-f0-9]{32}$/.test(c.id)&&Number.isSafeInteger(c.pause48)&&Number.isSafeInteger(c.ended48)){
+ let ref=db.doc('users/'+user.uid+'/tasks/'+c.id)
+ await db.runTransaction(async tx=>{
+ let doc=await tx.get(ref)
+ if(!live||session!==epoch||user!==account)throw Error('stop')
+ if(doc.exists&&(!doc.data().pause48||doc.data().ended48))return
+ tx.set(ref,{workdayBridge:48,kind:'pause',pause48:c.pause48,ended48:c.ended48,done:true,title:'Перерыв'})
+ })
+ }else if(c.action==='sync46')await write46(c,user,session)
    else{
    const id=c.action==='new'?r.key:c.before.id
    if(!id||id.includes('/')||id==='workday_daily_summary_v1')throw Error('conflict')
@@ -200,14 +225,14 @@ async function sync(){
    el('start').hidden=true
    return
  }
- let key=x.day+'|'+x.count
+ let key=x.day+'|'+x.count+'|'+x.stats
  if(x.send&&key!==known){
  let ref=db.doc('users/'+account.uid+'/tasks/workday_daily_summary_v1')
  try{
  await db.runTransaction(async tx=>{
  let doc=await tx.get(ref)
  if(!live||epoch!==session)throw Error('stop')
- let update=nextSummary(doc.exists?doc.data():null,x.day,x.count)
+ let update=supports48&&x.stats?{kind:'summary',workdayBridge:1,done:true,due:x.day,title:'Сводка',stats48:JSON.parse(x.stats)}:nextSummary(doc.exists?doc.data():null,x.day,x.count)
  if(update)tx.set(ref,update)
  })
  known=key
@@ -231,6 +256,7 @@ function start(){
  const now=new Date()
  if(!snap.metadata.fromCache)items=snap.docs.map(row=>supports46&&row.data().origin46?origin46(row.id,row.data()):sharedTask(row.id,row.data())).filter(Boolean)
  spent=snap.metadata.fromCache?{}:collect(snap.docs,now,true)
+ if(supports48&&!snap.metadata.fromCache){let meta=extras48(snap.docs);if(meta.pauses.length||Object.keys(meta.slots).length)items.push(meta)}
  minutes=snap.metadata.fromCache?null:collect(snap.docs,now)
  sync()
  },()=>{if(live&&session===epoch){post('error').catch(()=>{});halt('Нет доступа к задачам. Проверьте аккаунт и правила доступа.')}})
